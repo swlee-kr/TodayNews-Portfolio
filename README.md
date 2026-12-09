@@ -2,7 +2,7 @@
 
 연합뉴스 RSS 기사 수집, Perplexity 기반 뉴스 요약, 외부 API를 이용한 주가 예측, JWT 인증 자유게시판을 한 화면에 구성한 풀스택 프로젝트입니다.
 
-![TodayNews 메인 화면](docs/images/main.png)
+![TodayNews 메인 화면](docs/screenshots/main.png)
 
 ## 프로젝트 핵심
 
@@ -41,35 +41,35 @@ flowchart LR
 
 | 로그인 | 회원가입 |
 |---|---|
-| <img src="docs/images/login.png" width="360" alt="로그인 화면"> | <img src="docs/images/register.png" width="360" alt="회원가입 화면"> |
+| <img src="docs/screenshots/login.png" width="360" alt="로그인 화면"> | <img src="docs/screenshots/register.png" width="360" alt="회원가입 화면"> |
 
 이름과 이메일 중복을 확인하고 비밀번호는 BCrypt로 해시한 뒤 저장합니다. 로그인 성공 시 서버가 JWT를 발급하고 프론트엔드는 인증이 필요한 요청의 `Authorization` 헤더에 토큰을 전달합니다.
 
 ### AI 주가 예측
 
-![AI 주가 예측](docs/images/stock-prediction.png)
+![AI 주가 예측](docs/screenshots/stock-prediction.png)
 
 상단 바의 버튼으로 어느 화면에서든 열 수 있습니다. 종목명을 입력하거나 자주 찾는 종목을 누르면 Highbuff API에 요청하고, 이미지 URL로 반환된 예측 그래프를 표시합니다. 외부 API가 실패하면 원인과 다시 시도 버튼을 보여주고, 투자 결과를 보장하지 않는 참고 정보임을 모달 하단에 명시했습니다.
 
 ### AI 카드뉴스
 
-![카드뉴스 목록](docs/images/card-news.png)
+![카드뉴스 목록](docs/screenshots/card-news.png)
 
 정치, 경제, 마켓, 산업, 세계 카테고리별로 뉴스를 조회합니다. 탭마다 기사 수를 표시하고, 가장 최근 기사를 대표 기사로 크게 배치하며, 카드에서 AI 요약 첫 문장을 미리 보여줍니다. 카테고리와 검색어는 URL 쿼리(`?cat=마켓&q=환율`)에 남습니다. 백엔드는 RSS 원문을 수집하고 링크 기준으로 중복을 확인한 뒤 Perplexity API의 분석 결과를 MariaDB에 저장합니다.
 
-![카드뉴스 상세](docs/images/card-news-detail.png)
+![카드뉴스 상세](docs/screenshots/card-news-detail.png)
 
 상세 모달은 요약문의 `[핵심 요약]`, `[시장 영향]`, `[관련 종목]` 같은 소제목을 기준으로 단락을 나눠 보여주고, 원문 기사 링크를 함께 제공합니다. 뉴스 수집 스케줄은 API 사용량을 제어하기 위해 소스에서 기본 비활성화되어 있으며, `NewsScheduler`의 `@Scheduled` 설정을 활성화해 주기 실행할 수 있습니다.
 
 ### 자유게시판
 
-![자유게시판](docs/images/board.png)
+![자유게시판](docs/screenshots/board.png)
 
-![게시글 작성](docs/images/post-write.png)
+![게시글 작성](docs/screenshots/post-write.png)
 
 게시글과 댓글의 생성·조회·삭제를 지원합니다. 목록에서는 제목·내용·작성자 검색, 최신순/오래된순 정렬, 페이지 이동을 제공하고 검색 조건은 URL에 남겨 새로고침해도 유지됩니다. 옆에는 오늘의 헤드라인을 띄워 게시판에서도 AI 요약을 바로 열어볼 수 있습니다. 삭제 요청에서는 JWT의 이메일과 작성자 정보를 비교해 본인이 작성한 데이터만 삭제하도록 제한합니다.
 
-![게시글 상세 및 댓글](docs/images/post-detail.png)
+![게시글 상세 및 댓글](docs/screenshots/post-detail.png)
 
 ## UI/UX 리디자인
 
@@ -77,7 +77,7 @@ flowchart LR
 
 | 이전 | 이후 |
 |---|---|
-| <img src="docs/images/before-main.png" width="420" alt="리디자인 이전 메인 화면"> | <img src="docs/images/main.png" width="420" alt="리디자인 이후 메인 화면"> |
+| <img src="docs/screenshots/before-main.png" width="420" alt="리디자인 이전 메인 화면"> | <img src="docs/screenshots/main.png" width="420" alt="리디자인 이후 메인 화면"> |
 
 **디자인 시스템**
 
@@ -125,7 +125,7 @@ TodayNews/
 │       ├── entity/
 │       ├── dto/
 │       └── security/
-└── docs/images/              # 포트폴리오 원본 화면
+└── docs/screenshots/              # 포트폴리오 원본 화면
 ```
 
 ## 실행 준비
