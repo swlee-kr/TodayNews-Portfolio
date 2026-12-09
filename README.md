@@ -14,6 +14,7 @@
 - 게시글·댓글 작성, 조회, 삭제와 작성자 권한 확인
 - 관리자 페이지: 운영 지표, 회원 권한 관리, 게시글·뉴스 삭제, 뉴스 수집 실행
 - Prometheus·Grafana로 API 요청량, 응답 시간, 오류율, 서비스 지표, JVM 상태 모니터링
+- Grafana 지표로 병목을 찾아 개선: 같은 부하에서 처리량 28배, 뉴스 목록 p95 1,092ms → 30ms
 
 ## 아키텍처
 
@@ -121,6 +122,50 @@ Prometheus는 `todaynews-backend` 작업으로 백엔드 관리 포트를 15초�
 
 Grafana 패널과 같은 PromQL을 Prometheus에서 바로 실행해 원본 값을 확인할 수 있습니다. 위 화면은 엔드포인트별 초당 요청 수입니다.
 
+## 성능 개선: Grafana로 병목 찾기
+
+시연 데이터가 몇 건일 때는 모든 API가 수 ms 안에 응답해 문제가 보이지 않았습니다. 그래서 실제 운영 규모를 가정해 회원 300명, 뉴스 3,000건, 게시글 2,000건, 댓글 10,000건을 넣고(`perf/seed.sql`), 홈·게시판·상세·관리자 화면을 오가는 사용자 20명의 부하를 2분간 걸었습니다(`perf/load_test.py`).
+
+![개선 전후 Grafana 응답 시간과 처리량](docs/screenshots/perf-grafana-compare.png)
+
+왼쪽 구간이 개선 전, 오른쪽 구간이 개선 후입니다. 응답 시간 p95는 1초 안팎에서 수십 ms로 내려가고, 같은 사용자 수로 처리한 요청은 초당 40건대에서 1,100건대로 늘었습니다.
+
+**찾은 병목**
+
+| 단서 (Grafana·Prometheus) | 원인 |
+|---|---|
+| `/api/news` p95 1.1초, 요청량이 가장 많은 API | 화면은 24건만 보여주는데 뉴스 3,000건을 기사 원문까지 통째로 내려보냄 (응답 17.8MB, 정렬·페이지 없음) |
+| `/api/admin/users`가 느린 엔드포인트 1위 (평균 791ms) | 회원마다 게시글 수·댓글 수를 따로 조회하는 N+1, 요청 한 번에 SQL 615개 |
+| `/api/posts` 2.5MB | 게시글 2,000건 전체와 작성자 엔티티를 그대로 직렬화. 공개 API에 **작성자 이메일과 비밀번호 해시가 노출**되던 문제도 함께 발견 |
+| 작은 API(게시글 상세·댓글)도 p95 400ms | 큰 응답이 스레드와 DB 커넥션을 오래 붙잡아 다른 요청이 줄을 섬 |
+| `EXPLAIN` 결과 전부 `ALL` + `filesort` | 분류·작성일 정렬·링크 중복 확인에 쓸 인덱스가 없음 |
+
+**개선한 것**
+
+- 뉴스·게시판 목록을 서버 페이지네이션으로 바꾸고, 분류·검색·정렬도 서버에서 처리합니다. 뉴스는 "더 보기"로 24건씩, 게시판은 10건씩 받습니다.
+- 목록은 JPQL 생성자 조회로 필요한 열만 읽습니다. 뉴스는 원문을 빼고, 게시글은 본문 앞 140자 미리보기와 댓글 수를 한 쿼리로 가져옵니다.
+- 게시글 응답을 DTO로 바꿔 작성자는 id와 이름만 내보냅니다.
+- 관리자 회원 목록의 개수 집계를 `GROUP BY` 두 번으로 합쳤습니다. (SQL 615개 → 5개)
+- 인덱스 추가: `news(pub_date, id)`, `news(category, pub_date)`, `news(link)` 유니크, `posts(created_at, id)`, `comments(post_id, created_at)`. 목록 쿼리가 인덱스만 읽고 끝납니다.
+- JSON gzip 압축, 요청마다 4줄씩 찍던 INFO 로그를 DEBUG로, `show-sql`과 `open-in-view` 기본값을 끔.
+- 화면도 맞춰 바꿨습니다. 검색은 입력이 멈춘 뒤 0.3초 후 한 번만 요청하고, 늦게 도착한 이전 응답은 버립니다. 게시판 페이지 번호는 `1 … 4 5 6 … 201`처럼 현재 주변만 보여줍니다.
+
+**결과** (동시 사용자 20명, 2분, 같은 데이터·같은 시나리오)
+
+| 요청 | 개선 전 p95 | 개선 후 p95 | 응답 크기 |
+|---|---:|---:|---|
+| 홈 뉴스 목록 | 1,092ms | 30ms | 17.8MB → 58KB (gzip 1.2KB) |
+| 관리자 회원 목록 | 1,303ms | 42ms | SQL 615개 → 5개 |
+| 게시판 목록 | 530ms | 30ms | 2.5MB → 4KB |
+| 게시글 상세 | 421ms | 17ms | |
+| 전체 처리량 | 40.8 req/s | 1,147.9 req/s | 약 28배 |
+
+원본 측정값은 `perf/result-before.txt`, `perf/result-after.txt`에 있습니다.
+
+| 개선 전 | 개선 후 |
+|---|---|
+| ![개선 전 Grafana](docs/screenshots/perf-grafana-before.png) | ![개선 후 Grafana](docs/screenshots/perf-grafana-after.png) |
+
 ## UI/UX 설계
 
 경제 뉴스를 빠르게 훑는 서비스라는 점에 맞춰, 목록에서 바로 요약 첫 문장을 읽고 필요한 기사만 열어보도록 화면 구조와 디자인 시스템을 설계했습니다.
@@ -174,6 +219,7 @@ TodayNews/
 │       ├── monitoring/       # 서비스 지표(Micrometer)
 │       └── security/         # JWT 필터, 권한 규칙
 ├── monitoring/               # Prometheus·Grafana Docker Compose, 대시보드
+├── perf/                     # 부하 테스트 데이터·스크립트·측정 결과
 └── docs/screenshots/         # 포트폴리오 원본 화면
 ```
 
@@ -241,8 +287,9 @@ Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 
 | `POST` | `/api/auth/register` | 회원가입 |
 | `POST` | `/api/auth/login` | 로그인과 JWT 발급 |
 | `GET` | `/api/auth/me` | 로그인 사용자 조회 |
-| `GET` | `/api/news` | 카드뉴스 목록 조회 |
-| `GET` | `/api/posts` | 게시글 목록 조회 |
+| `GET` | `/api/news?category=&q=&page=&size=` | 카드뉴스 목록 (최신순, 페이지 단위) |
+| `GET` | `/api/news/counts` | 분류별 뉴스 수 |
+| `GET` | `/api/posts?q=&sort=new\|old&page=&size=` | 게시글 목록 (검색·정렬·페이지) |
 | `POST` | `/api/posts` | 게시글 작성 |
 | `GET` | `/api/posts/{id}` | 게시글 상세 조회 |
 | `DELETE` | `/api/posts/{id}` | 작성자 게시글 삭제 |

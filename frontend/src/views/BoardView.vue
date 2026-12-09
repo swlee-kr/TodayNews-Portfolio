@@ -42,8 +42,8 @@
           </div>
         </div>
 
-        <p v-if="!loading && posts.length" class="count num" aria-live="polite">
-          {{ query.trim() ? `검색 결과 ${filtered.length}건` : `전체 ${posts.length}건` }}
+        <p v-if="!loading && (total || appliedQuery)" class="count num" aria-live="polite">
+          {{ appliedQuery ? `검색 결과 ${total.toLocaleString("ko-KR")}건` : `전체 ${total.toLocaleString("ko-KR")}건` }}
         </p>
 
         <div v-if="loading" class="rows" aria-busy="true" aria-label="게시글 불러오는 중">
@@ -66,21 +66,21 @@
           </button>
         </div>
 
-        <div v-else-if="posts.length === 0" class="state">
+        <div v-else-if="posts.length === 0 && !appliedQuery" class="state">
           <AppIcon name="inbox" />
           <p class="state-title">아직 등록된 글이 없어요</p>
           <p>첫 번째 글을 남겨보세요.</p>
           <router-link to="/board/write" class="btn btn-ghost">글쓰기</router-link>
         </div>
 
-        <div v-else-if="filtered.length === 0" class="state">
+        <div v-else-if="posts.length === 0" class="state">
           <AppIcon name="search" />
           <p class="state-title">‘{{ query.trim() }}’에 맞는 글이 없어요</p>
           <button class="btn btn-ghost" @click="query = ''">검색어 지우기</button>
         </div>
 
         <ul v-else class="post-list">
-          <li v-for="post in paged" :key="post.id">
+          <li v-for="post in posts" :key="post.id">
             <router-link :to="`/board/${post.id}`" class="post-row">
               <span class="avatar" aria-hidden="true">
                 {{ (post.author?.name || "?").slice(0, 1) }}
@@ -90,11 +90,15 @@
                   <span v-if="isNew(post.createdAt)" class="new-badge">N</span>
                   {{ post.title }}
                 </span>
-                <span v-if="post.content" class="post-preview">{{ oneLine(post.content) }}</span>
+                <span v-if="post.preview" class="post-preview">{{ oneLine(post.preview) }}</span>
                 <span class="post-meta">
                   <span class="author">{{ post.author?.name || "알 수 없음" }}</span>
                   <span aria-hidden="true">·</span>
                   <time class="num" :datetime="post.createdAt">{{ timeAgo(post.createdAt) }}</time>
+                  <template v-if="post.commentCount">
+                    <span aria-hidden="true">·</span>
+                    <span class="num">댓글 {{ post.commentCount }}</span>
+                  </template>
                 </span>
               </span>
               <AppIcon name="arrow-right" :size="18" class="chev" />
@@ -112,16 +116,18 @@
           >
             <AppIcon name="arrow-left" :size="18" />
           </button>
-          <button
-            v-for="n in pageCount"
-            :key="n"
-            type="button"
-            :class="['page-btn', 'num', { active: n === page }]"
-            :aria-current="n === page ? 'page' : undefined"
-            @click="page = n"
-          >
-            {{ n }}
-          </button>
+          <template v-for="n in pageWindow" :key="n">
+            <span v-if="typeof n === 'string'" class="page-gap" aria-hidden="true">…</span>
+            <button
+              v-else
+              type="button"
+              :class="['page-btn', 'num', { active: n === page }]"
+              :aria-current="n === page ? 'page' : undefined"
+              @click="page = n"
+            >
+              {{ n }}
+            </button>
+          </template>
           <button
             type="button"
             class="icon-btn"
@@ -174,7 +180,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import AppIcon from "@/components/AppIcon.vue";
@@ -191,6 +197,8 @@ const route = useRoute();
 const router = useRouter();
 
 const posts = ref([]);
+const total = ref(0);
+const pageCount = ref(1);
 const loading = ref(true);
 const loadError = ref(false);
 const headlines = ref([]);
@@ -198,40 +206,41 @@ const selectedNews = ref(null);
 
 // 검색어·정렬·페이지를 URL에 남긴다
 const query = ref(typeof route.query.q === "string" ? route.query.q : "");
+const appliedQuery = ref(query.value.trim());
 const sort = ref(route.query.sort === "old" ? "old" : "new");
 const page = ref(Math.max(1, parseInt(route.query.page, 10) || 1));
 
-const filtered = computed(() => {
-  const q = query.value.trim().toLowerCase();
-  const list = q
-    ? posts.value.filter((p) =>
-        [p.title, p.content, p.author?.name]
-          .filter(Boolean)
-          .some((f) => f.toLowerCase().includes(q))
-      )
-    : [...posts.value];
-  const dir = sort.value === "old" ? 1 : -1;
-  return list.sort(
-    (a, b) => dir * (new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
-  );
+// 페이지 번호는 처음·끝과 현재 주변만 보여준다 (1 … 4 5 6 … 200)
+const pageWindow = computed(() => {
+  const n = pageCount.value;
+  const cur = page.value;
+  const set = new Set([1, n, cur - 2, cur - 1, cur, cur + 1, cur + 2].filter((x) => x >= 1 && x <= n));
+  const nums = [...set].sort((a, b) => a - b);
+  const out = [];
+  nums.forEach((x, i) => {
+    if (i && x - nums[i - 1] > 1) out.push(`gap-${x}`);
+    out.push(x);
+  });
+  return out;
 });
 
-const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / PAGE_SIZE)));
-const paged = computed(() =>
-  filtered.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
-);
-
-watch([query, sort], () => {
-  page.value = 1;
+let searchTimer = null;
+watch(query, (q) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    appliedQuery.value = q.trim();
+  }, 300);
 });
 
-watch(pageCount, (n) => {
-  if (page.value > n) page.value = n;
+watch([appliedQuery, sort], () => {
+  if (page.value !== 1) page.value = 1;
+  else loadPosts();
 });
+watch(page, loadPosts);
 
-watch([query, sort, page], ([q, s, p]) => {
+watch([appliedQuery, sort, page], ([q, s, p]) => {
   const next = {};
-  if (q.trim()) next.q = q.trim();
+  if (q) next.q = q;
   if (s !== "new") next.sort = s;
   if (p > 1) next.page = String(p);
   router.replace({ query: next });
@@ -245,32 +254,39 @@ function oneLine(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 
+let requestSeq = 0;
 async function loadPosts() {
+  const seq = ++requestSeq;
   loading.value = true;
   loadError.value = false;
   try {
-    const res = await fetch("/api/posts");
-    if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    posts.value = Array.isArray(data) ? data : [];
+    const { data } = await axios.get(`${process.env.VUE_APP_API_BASE_URL || "/api"}/posts`, {
+      params: { page: page.value - 1, size: PAGE_SIZE, sort: sort.value, ...(appliedQuery.value ? { q: appliedQuery.value } : {}) },
+    });
+    if (seq !== requestSeq) return;
+    posts.value = data.items;
+    total.value = data.total;
+    pageCount.value = Math.max(1, data.totalPages);
+    if (page.value > pageCount.value) page.value = pageCount.value;
   } catch (error) {
-    loadError.value = true;
+    if (seq === requestSeq) loadError.value = true;
   } finally {
-    loading.value = false;
+    if (seq === requestSeq) loading.value = false;
   }
 }
 
 async function loadHeadlines() {
   try {
-    const res = await axios.get(`${process.env.VUE_APP_API_BASE_URL || "/api"}/news`);
-    const list = Array.isArray(res.data) ? res.data : [];
-    headlines.value = list
-      .sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0))
-      .slice(0, 5);
+    const res = await axios.get(`${process.env.VUE_APP_API_BASE_URL || "/api"}/news`, {
+      params: { size: 5 },
+    });
+    headlines.value = res.data.items;
   } catch (e) {
     headlines.value = [];
   }
 }
+
+onBeforeUnmount(() => clearTimeout(searchTimer));
 
 onMounted(() => {
   loadPosts();
@@ -648,5 +664,12 @@ onMounted(() => {
   .post-row {
     padding: 14px 16px;
   }
+}
+
+.page-gap {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  color: var(--text-3);
 }
 </style>

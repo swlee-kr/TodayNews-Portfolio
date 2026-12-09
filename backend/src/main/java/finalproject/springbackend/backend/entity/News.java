@@ -10,7 +10,11 @@ import lombok.NoArgsConstructor;
 import java.util.Date;
 
 @Entity
-@Table(name = "news")
+@Table(name = "news", indexes = {
+        @Index(name = "idx_news_pub_date", columnList = "pubDate, id"),
+        @Index(name = "idx_news_category_pub_date", columnList = "category, pubDate"),
+        @Index(name = "uk_news_link", columnList = "link", unique = true)
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

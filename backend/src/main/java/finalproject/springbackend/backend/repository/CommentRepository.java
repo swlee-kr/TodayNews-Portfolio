@@ -22,4 +22,8 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     List<Object[]> countGroupByPost();
 
     long countByAuthorId(Long authorId);
+
+    /** [작성자 id, 댓글 수] */
+    @Query("SELECT c.author.id, COUNT(c) FROM Comment c GROUP BY c.author.id")
+    List<Object[]> countGroupByAuthor();
 }

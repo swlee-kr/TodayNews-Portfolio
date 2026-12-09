@@ -64,11 +64,12 @@ public class SecurityConfig {
             .addFilterBefore((request, response, chain) -> {
                 HttpServletRequest req = (HttpServletRequest) request;
                 HttpServletResponse res = (HttpServletResponse) response;
-                logger.info("Request: {} {}", req.getMethod(), req.getRequestURI());
-                logger.info("Origin: {}", req.getHeader("Origin"));
-                logger.info("Headers: {}", req.getHeaderNames());
+                // 요청마다 4줄씩 INFO로 남기던 로그를 DEBUG로 낮춤(부하 시 로그 I/O가 응답을 늦춘다)
                 chain.doFilter(request, response);
-                logger.info("Response Status: {}", res.getStatus());
+                if (logger.isDebugEnabled()) {
+                    logger.debug("{} {} -> {} (origin: {})", req.getMethod(), req.getRequestURI(),
+                            res.getStatus(), req.getHeader("Origin"));
+                }
             }, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

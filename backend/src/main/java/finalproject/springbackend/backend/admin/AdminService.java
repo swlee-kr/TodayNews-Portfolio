@@ -60,11 +60,18 @@ public class AdminService {
                 newsScheduler.getLastFinishedAt(), newsScheduler.getLastSavedCount());
     }
 
+    /** 회원별 게시글·댓글 수는 GROUP BY 두 번으로 모아 붙인다(회원 수만큼 쿼리하지 않도록). */
     public List<UserRow> users() {
+        Map<Long, Long> postCounts = toCountMap(postRepo.countGroupByAuthor());
+        Map<Long, Long> commentCounts = toCountMap(commentRepo.countGroupByAuthor());
         return userRepo.findAllByOrderByCreatedAtDesc().stream()
                 .map(u -> new UserRow(u.getId(), u.getEmail(), u.getName(), u.getRole(), u.getCreatedAt(),
-                        postRepo.countByAuthorId(u.getId()), commentRepo.countByAuthorId(u.getId())))
+                        postCounts.getOrDefault(u.getId(), 0L), commentCounts.getOrDefault(u.getId(), 0L)))
                 .toList();
+    }
+
+    private static Map<Long, Long> toCountMap(List<Object[]> rows) {
+        return rows.stream().collect(Collectors.toMap(r -> (Long) r[0], r -> (Long) r[1]));
     }
 
     @Transactional

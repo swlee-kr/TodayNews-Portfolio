@@ -33,7 +33,7 @@
         {{ searchQuery ? `‘${searchQuery}’ 검색 결과` : `${selectedCategory} 뉴스` }}
       </h2>
       <span v-if="!loading && !error" class="list-count num">
-        {{ filteredPosts.length }}건
+        {{ total.toLocaleString("ko-KR") }}건
       </span>
     </div>
 
@@ -52,13 +52,13 @@
       <AppIcon name="alert-triangle" />
       <p class="state-title">뉴스를 불러오지 못했어요</p>
       <p>{{ error }}</p>
-      <button class="btn btn-ghost" @click="fetchAllNews">
+      <button class="btn btn-ghost" @click="loadFirstPage">
         <AppIcon name="refresh" />
         다시 시도
       </button>
     </div>
 
-    <div v-else-if="filteredPosts.length === 0" class="card state">
+    <div v-else-if="items.length === 0" class="card state">
       <AppIcon name="inbox" />
       <p class="state-title">
         {{ searchQuery ? "검색 결과가 없어요" : "아직 수집된 뉴스가 없어요" }}
@@ -71,7 +71,7 @@
 
     <ul v-else class="grid">
       <li
-        v-for="(post, i) in filteredPosts"
+        v-for="(post, i) in items"
         :key="post.id"
         :class="{ lead: i === 0 && !searchQuery }"
       >
@@ -103,12 +103,19 @@
       </li>
     </ul>
 
+    <div v-if="!loading && !error && hasNext" class="more-wrap">
+      <button class="btn btn-ghost more-btn" :disabled="loadingMore" @click="loadMore">
+        <span v-if="loadingMore" class="spinner sm" aria-hidden="true"></span>
+        {{ loadingMore ? "불러오는 중…" : `뉴스 더 보기 (${items.length.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")})` }}
+      </button>
+    </div>
+
     <NewsDetailModal :post="selectedPost" @close="selectedPost = null" />
   </section>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, onMounted, watch, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import AppIcon from "./AppIcon.vue";
@@ -116,6 +123,7 @@ import NewsDetailModal from "./NewsDetailModal.vue";
 import { summaryPreview, timeAgo } from "@/utils/news";
 
 const API_BASE_URL = `${process.env.VUE_APP_API_BASE_URL || "/api"}/news`;
+const PAGE_SIZE = 24;
 const categories = ["전체", "정치", "경제", "마켓", "산업", "세계"];
 
 const route = useRoute();
@@ -125,45 +133,42 @@ const router = useRouter();
 const selectedCategory = ref(
   categories.includes(route.query.cat) ? route.query.cat : "전체"
 );
-const allPosts = ref([]);
-const loading = ref(false);
-const error = ref(null);
 const searchQuery = ref(typeof route.query.q === "string" ? route.query.q : "");
+
+// 서버가 최신순으로 한 페이지씩 내려준다(전체 기사를 한 번에 받지 않는다)
+const items = ref([]);
+const total = ref(0);
+const page = ref(0);
+const hasNext = ref(false);
+const counts = ref({});
+const loading = ref(false);
+const loadingMore = ref(false);
+const error = ref(null);
 const selectedPost = ref(null);
+let requestSeq = 0;
 
-const sortedPosts = computed(() =>
-  [...allPosts.value].sort(
-    (a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0)
-  )
-);
-
-const filteredPosts = computed(() => {
-  let posts = sortedPosts.value;
-  if (selectedCategory.value !== "전체") {
-    posts = posts.filter((p) => p.category === selectedCategory.value);
-  }
-  const q = searchQuery.value.trim().toLowerCase();
-  if (q) {
-    posts = posts.filter((p) =>
-      [p.title, p.summarizedContent, p.source, p.category]
-        .filter(Boolean)
-        .some((field) => field.toLowerCase().includes(q))
-    );
-  }
-  return posts;
-});
-
-function countFor(category) {
-  if (category === "전체") return allPosts.value.length;
-  return allPosts.value.filter((p) => p.category === category).length;
+function params(pageNo) {
+  const p = { page: pageNo, size: PAGE_SIZE };
+  if (selectedCategory.value !== "전체") p.category = selectedCategory.value;
+  if (searchQuery.value.trim()) p.q = searchQuery.value.trim();
+  return p;
 }
 
-async function fetchAllNews() {
+async function fetchPage(pageNo) {
+  const seq = ++requestSeq;
+  const { data } = await axios.get(API_BASE_URL, { params: params(pageNo) });
+  if (seq !== requestSeq) return; // 늦게 도착한 이전 검색 결과는 버린다
+  items.value = pageNo === 0 ? data.items : [...items.value, ...data.items];
+  total.value = data.total;
+  page.value = data.page;
+  hasNext.value = data.hasNext;
+}
+
+async function loadFirstPage() {
   loading.value = true;
   error.value = null;
   try {
-    const response = await axios.get(API_BASE_URL);
-    allPosts.value = Array.isArray(response.data) ? response.data : [];
+    await fetchPage(0);
   } catch (err) {
     error.value = "서버 상태를 확인한 뒤 다시 시도해주세요.";
   } finally {
@@ -171,7 +176,32 @@ async function fetchAllNews() {
   }
 }
 
+async function loadMore() {
+  loadingMore.value = true;
+  try {
+    await fetchPage(page.value + 1);
+  } catch (err) {
+    error.value = "서버 상태를 확인한 뒤 다시 시도해주세요.";
+  } finally {
+    loadingMore.value = false;
+  }
+}
+
+async function loadCounts() {
+  try {
+    counts.value = (await axios.get(`${API_BASE_URL}/counts`)).data;
+  } catch (e) {
+    counts.value = {};
+  }
+}
+
+function countFor(category) {
+  return (counts.value[category] ?? 0).toLocaleString("ko-KR");
+}
+
+let skipSearchReload = false;
 function selectCategory(category) {
+  if (searchQuery.value) skipSearchReload = true; // 분류 변경으로 한 번만 다시 불러온다
   selectedCategory.value = category;
   searchQuery.value = "";
 }
@@ -180,6 +210,17 @@ function openDetail(post) {
   selectedPost.value = post;
 }
 
+let searchTimer = null;
+watch(selectedCategory, loadFirstPage);
+watch(searchQuery, () => {
+  clearTimeout(searchTimer);
+  if (skipSearchReload) {
+    skipSearchReload = false;
+    return;
+  }
+  searchTimer = setTimeout(loadFirstPage, 300); // 타이핑 중에는 요청을 모아서 보낸다
+});
+
 watch([selectedCategory, searchQuery], ([cat, q]) => {
   const query = {};
   if (cat !== "전체") query.cat = cat;
@@ -187,7 +228,11 @@ watch([selectedCategory, searchQuery], ([cat, q]) => {
   router.replace({ query });
 });
 
-onMounted(fetchAllNews);
+onMounted(() => {
+  loadFirstPage();
+  loadCounts();
+});
+onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>
 
 <style scoped>
@@ -482,5 +527,21 @@ onMounted(fetchAllNews);
   .lead .headline {
     font-size: 20px;
   }
+}
+
+.more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+
+.more-btn {
+  min-width: 260px;
+}
+
+.spinner.sm {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
 }
 </style>

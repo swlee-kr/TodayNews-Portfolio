@@ -14,7 +14,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "posts")
+@Table(name = "posts", indexes = @Index(name = "idx_posts_created_at", columnList = "createdAt, id"))
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
