@@ -1,6 +1,6 @@
 # TodayNews — AI 뉴스 요약·주가 예측 플랫폼
 
-연합뉴스 RSS 기사 수집, Perplexity 기반 뉴스 요약, 외부 API를 이용한 주가 예측, JWT 인증 자유게시판을 한 화면에 구성한 풀스택 프로젝트입니다.
+연합뉴스 RSS 기사 수집, Perplexity 기반 뉴스 요약, 외부 API를 이용한 주가 예측, JWT 인증 자유게시판을 한 화면에 구성하고, 관리자 페이지와 Prometheus·Grafana 모니터링까지 갖춘 풀스택 프로젝트입니다.
 
 ![TodayNews 메인 화면](docs/screenshots/main.png)
 
@@ -12,6 +12,8 @@
 - 종목명 기반 주가 예측 결과 조회
 - JWT 인증 기반 회원가입과 로그인
 - 게시글·댓글 작성, 조회, 삭제와 작성자 권한 확인
+- 관리자 페이지: 운영 지표, 회원 권한 관리, 게시글·뉴스 삭제, 뉴스 수집 실행
+- Prometheus·Grafana로 API 요청량, 응답 시간, 오류율, 서비스 지표, JVM 상태 모니터링
 
 ## 아키텍처
 
@@ -23,6 +25,8 @@ flowchart LR
     S --> R[연합뉴스 RSS]
     S --> P[Perplexity API]
     V --> H[Highbuff 주가 예측 API]
+    S -. /actuator/prometheus .-> PR[Prometheus]
+    PR --> G[Grafana]
 ```
 
 ## 기술 스택
@@ -34,6 +38,7 @@ flowchart LR
 | Database | MariaDB |
 | Authentication | JWT, BCrypt |
 | External data | 연합뉴스 RSS, Perplexity API, Highbuff API |
+| Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana (Docker Compose) |
 
 ## 주요 화면
 
@@ -70,6 +75,51 @@ flowchart LR
 게시글과 댓글의 생성·조회·삭제를 지원합니다. 목록에서는 제목·내용·작성자 검색, 최신순/오래된순 정렬, 페이지 이동을 제공하고 검색 조건은 URL에 남겨 새로고침해도 유지됩니다. 옆에는 오늘의 헤드라인을 띄워 게시판에서도 AI 요약을 바로 열어볼 수 있습니다. 삭제 요청에서는 JWT의 이메일과 작성자 정보를 비교해 본인이 작성한 데이터만 삭제하도록 제한합니다.
 
 ![게시글 상세 및 댓글](docs/screenshots/post-detail.png)
+
+### 관리자 페이지
+
+![관리자 개요](docs/screenshots/admin-overview.png)
+
+`ADMIN` 권한 계정에만 상단 메뉴에 `관리자`가 보입니다. 개요 탭에서 회원·게시글·댓글·뉴스 수, 최근 7일 가입과 게시글 추이, 카테고리별 뉴스 수를 보고, 뉴스 수집을 바로 실행할 수 있습니다. 수집은 백그라운드에서 한 번에 하나만 돌고, 화면이 5초마다 진행 상태를 확인합니다.
+
+![관리자 회원 관리](docs/screenshots/admin-users.png)
+
+회원 탭에서는 회원별 게시글·댓글 수를 보고 관리자 권한을 지정하거나 해제합니다. 자기 자신의 권한은 해제할 수 없어 관리자가 모두 사라지는 상황을 막았습니다.
+
+| 게시글 관리 | 뉴스 관리 |
+|---|---|
+| ![관리자 게시글 관리](docs/screenshots/admin-posts.png) | ![관리자 뉴스 관리](docs/screenshots/admin-news.png) |
+
+게시글 탭은 글과 댓글을 함께 지우고, 뉴스 탭은 AI 요약이 없는 기사만 골라볼 수 있습니다. 지우거나 권한을 바꾸는 작업은 모두 확인 창을 거칩니다.
+
+권한 검사는 서버가 맡습니다. JWT 필터가 토큰의 사용자를 `ROLE_ADMIN`/`ROLE_USER`로 등록하고, Spring Security가 `/api/admin/**`을 `ADMIN`에만 엽니다. 로그인하지 않은 요청은 401, 일반 회원은 403을 받습니다. 첫 관리자는 `ADMIN_EMAILS` 환경변수에 이메일을 적고 서버를 시작하면 지정됩니다.
+
+### Grafana 모니터링
+
+![Grafana 대시보드](docs/screenshots/grafana-overview.png)
+
+백엔드는 Actuator와 Micrometer로 지표를 남기고, 별도 관리 포트(기본 8001)의 `/actuator/prometheus`로만 노출합니다. Prometheus가 15초마다 수집하고, Grafana에는 데이터소스와 대시보드가 자동으로 등록됩니다.
+
+| 영역 | 패널 |
+|---|---|
+| 서비스 현황 | 백엔드 상태, 가동 시간, 회원·게시글·댓글·뉴스 수 |
+| API 트래픽 | 엔드포인트별 초당 요청 수, 응답 시간 p50/p95/p99, 상태 코드별 응답, 5xx 오류율, 느린 엔드포인트 Top 5 |
+| 서비스 이용 | 로그인 성공/실패, 회원가입·게시글·댓글 작성, 뉴스 수집과 AI 요약 실패, AI 요약 호출 시간 p95 |
+| JVM · DB | 힙 메모리, CPU, GC 일시정지, 스레드, HikariCP 커넥션 풀 |
+
+![Grafana 서비스 이용과 JVM 지표](docs/screenshots/grafana-service.png)
+
+서비스 지표 이름은 `todaynews_` 접두사로 통일했습니다(`todaynews_auth_login_total{result}`, `todaynews_ai_summary_seconds` 등).
+
+### Prometheus
+
+![Prometheus 수집 대상](docs/screenshots/prometheus-targets.png)
+
+Prometheus는 `todaynews-backend` 작업으로 백엔드 관리 포트를 15초마다 수집합니다. 수집 대상 화면에서 백엔드 연결 상태와 마지막 수집 시간을 확인할 수 있습니다.
+
+![Prometheus 엔드포인트별 요청 수](docs/screenshots/prometheus-graph.png)
+
+Grafana 패널과 같은 PromQL을 Prometheus에서 바로 실행해 원본 값을 확인할 수 있습니다. 위 화면은 엔드포인트별 초당 요청 수입니다.
 
 ## UI/UX 설계
 
@@ -109,7 +159,7 @@ TodayNews/
 │   └── src/
 │       ├── assets/index.css  # 디자인 토큰과 공통 스타일
 │       ├── components/       # 헤더, 뉴스 목록·상세, 주가 예측, 아이콘
-│       ├── views/            # 인증·게시판 화면
+│       ├── views/            # 인증·게시판·관리자 화면
 │       ├── stores/           # Pinia 인증·UI 상태
 │       ├── utils/            # 요약 파싱, 날짜 포맷, 포커스 트랩
 │       └── router/           # 화면 경로와 인증 가드
@@ -120,8 +170,11 @@ TodayNews/
 │       ├── repository/
 │       ├── entity/
 │       ├── dto/
-│       └── security/
-└── docs/screenshots/              # 포트폴리오 원본 화면
+│       ├── admin/            # 관리자 API, 첫 관리자 지정
+│       ├── monitoring/       # 서비스 지표(Micrometer)
+│       └── security/         # JWT 필터, 권한 규칙
+├── monitoring/               # Prometheus·Grafana Docker Compose, 대시보드
+└── docs/screenshots/         # 포트폴리오 원본 화면
 ```
 
 ## 실행 준비
@@ -159,7 +212,27 @@ npm install
 npm run serve
 ```
 
-기본 주소는 프론트엔드 `http://localhost:8080`, 백엔드 `http://localhost:8000`입니다.
+기본 주소는 프론트엔드 `http://localhost:8080`, 백엔드 `http://localhost:8000`입니다. 프론트엔드를 다른 주소에서 띄우면 백엔드에 `CORS_ALLOWED_ORIGINS`(쉼표 구분)를 지정합니다.
+
+### 5. 관리자 계정
+
+가입한 계정의 이메일을 `ADMIN_EMAILS`에 넣고 백엔드를 다시 시작하면 관리자 권한이 부여됩니다.
+
+```bash
+export ADMIN_EMAILS='admin@example.com'
+./gradlew bootRun
+```
+
+### 6. 모니터링 (선택)
+
+백엔드를 실행한 상태에서 Prometheus와 Grafana를 띄웁니다.
+
+```bash
+cd monitoring
+docker compose up -d
+```
+
+Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 때 변경), Prometheus는 `http://localhost:9090`입니다. 관리 포트를 바꿨다면 `monitoring/prometheus/prometheus.yml`의 대상 주소도 함께 바꿉니다. 로컬 시연에서 로그인 없이 대시보드를 보려면 `GRAFANA_ANONYMOUS=true docker compose up -d`로 읽기 전용 접근을 켭니다.
 
 ## API
 
@@ -177,9 +250,25 @@ npm run serve
 | `POST` | `/api/posts/{id}/comments` | 댓글 작성 |
 | `DELETE` | `/api/posts/{id}/comments/{commentId}` | 작성자 댓글 삭제 |
 
+관리자 API (`ADMIN` 권한 필요)
+
+| Method | Endpoint | 기능 |
+|---|---|---|
+| `GET` | `/api/admin/stats` | 운영 지표 (건수, 최근 7일, 카테고리별 뉴스, 수집 상태) |
+| `GET` | `/api/admin/users` | 회원 목록과 게시글·댓글 수 |
+| `PATCH` | `/api/admin/users/{id}/role` | 회원 권한 변경 (`USER`/`ADMIN`) |
+| `GET` | `/api/admin/posts` | 게시글 목록과 댓글 수 |
+| `DELETE` | `/api/admin/posts/{id}` | 게시글과 댓글 삭제 |
+| `DELETE` | `/api/admin/comments/{id}` | 댓글 삭제 |
+| `GET` | `/api/admin/news` | 뉴스 목록과 요약 여부 |
+| `DELETE` | `/api/admin/news/{id}` | 뉴스 삭제 |
+| `POST` | `/api/admin/news/collect` | 뉴스 수집 시작 (진행 중이면 409) |
+| `GET` | `/api/admin/news/collect` | 수집 진행 상태 |
+
 ## 보안과 저장소 관리
 
 - DB 비밀번호, JWT 서명 키, 외부 API 키는 환경변수로 분리했습니다.
+- 메트릭 엔드포인트는 서비스 포트가 아닌 관리 포트에서만 열어 외부에 공개하지 않도록 했습니다.
 - `.env`, 빌드 결과, 의존성 폴더, IDE 설정은 Git에서 제외합니다.
 - 포트폴리오 화면에는 시연용 데이터만 사용했습니다.
 

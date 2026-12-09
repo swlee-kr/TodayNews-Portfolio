@@ -15,6 +15,10 @@
           <AppIcon name="messages" :size="18" />
           <span>투자 게시판</span>
         </router-link>
+        <router-link v-if="isAdmin" to="/admin" class="nav-link" active-class="is-active">
+          <AppIcon name="shield" :size="18" />
+          <span>관리자</span>
+        </router-link>
       </nav>
 
       <div class="actions">
@@ -72,6 +76,7 @@ const userRef = ref(null);
 
 const isLoggedIn = computed(() => authStore.isLoggedIn);
 const user = computed(() => authStore.user);
+const isAdmin = computed(() => authStore.user?.role === "ADMIN");
 const initial = computed(() => (user.value?.name || "?").slice(0, 1));
 
 function handleLogout() {

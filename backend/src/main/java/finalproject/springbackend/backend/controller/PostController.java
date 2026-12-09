@@ -2,6 +2,7 @@ package finalproject.springbackend.backend.controller;
 
 import finalproject.springbackend.backend.entity.Post;
 import finalproject.springbackend.backend.entity.User;
+import finalproject.springbackend.backend.monitoring.AppMetrics;
 import finalproject.springbackend.backend.repository.PostRepository;
 import finalproject.springbackend.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class PostController {
     private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
     private final PostService postService;
+    private final AppMetrics metrics;
 
     @GetMapping
     public ResponseEntity<?> getAllPosts() {
@@ -43,7 +45,9 @@ public class PostController {
                     .author(author)
                     .build();
 
-            return ResponseEntity.ok(postRepository.save(post));
+            Post saved = postRepository.save(post);
+            metrics.postCreated();
+            return ResponseEntity.ok(saved);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

@@ -5,6 +5,7 @@ import RegisterView from "../views/RegisterView.vue";
 import BoardView from "../views/BoardView.vue";
 import PostDetailView from "@/views/PostDetailView.vue";
 import PostWriteView from "@/views/PostWriteView.vue";
+import AdminView from "@/views/AdminView.vue";
 import { useAuthStore } from "@/stores/auth";
 
 const routes = [
@@ -42,6 +43,12 @@ const routes = [
     component: PostWriteView,
     meta: { requiresAuth: true },
   },
+  {
+    path: "/admin",
+    name: "admin",
+    component: AdminView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
 ];
 
 const router = createRouter({
@@ -64,6 +71,12 @@ router.beforeEach((to, from, next) => {
       next("/login");
       return;
     }
+  }
+
+  // 관리자 페이지는 ADMIN만 (실제 차단은 서버의 /api/admin 권한 검사가 맡는다)
+  if (to.meta.requiresAdmin && authStore.user?.role !== "ADMIN") {
+    next("/");
+    return;
   }
 
   // 로그인된 상태에서 로그인 페이지 접근 시

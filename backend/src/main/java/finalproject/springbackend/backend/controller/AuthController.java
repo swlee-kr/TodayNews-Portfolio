@@ -5,6 +5,7 @@ import finalproject.springbackend.backend.dto.LoginResponse;
 import finalproject.springbackend.backend.dto.RegisterRequest;
 import finalproject.springbackend.backend.dto.UserDTO;
 import finalproject.springbackend.backend.entity.User;
+import finalproject.springbackend.backend.monitoring.AppMetrics;
 import finalproject.springbackend.backend.service.AuthService;
 import finalproject.springbackend.backend.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,7 +19,6 @@ import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "http://localhost:8080")
 public class AuthController {
     private static final Logger logger = LoggerFactory.getLogger(AuthController.class);
 
@@ -27,6 +27,9 @@ public class AuthController {
 
     @Autowired
     private JwtUtil jwtUtil;
+
+    @Autowired
+    private AppMetrics metrics;
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest loginRequest) {
@@ -44,9 +47,11 @@ public class AuthController {
                                 .role(user.getRole())
                                 .build())
                         .build();
+                metrics.loginSucceeded();
                 logger.info("Login successful for user: {}", user.getEmail());
                 return ResponseEntity.ok(response);
             } else {
+                metrics.loginFailed();
                 logger.warn("Login failed for email: {}", loginRequest.getEmail());
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("message", "이메일 또는 비밀번호가 잘못되었습니다."));
@@ -84,6 +89,7 @@ public class AuthController {
                     .name(user.getName())
                     .role(user.getRole())
                     .build();
+            metrics.userRegistered();
             logger.info("Registration successful for user: {}", user.getEmail());
             return ResponseEntity.status(HttpStatus.CREATED).body(userDTO);
         } catch (Exception e) {

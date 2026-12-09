@@ -3,6 +3,7 @@ package finalproject.springbackend.backend.controller;
 import finalproject.springbackend.backend.dto.CommentRequest;
 import finalproject.springbackend.backend.dto.CommentResponse;
 import finalproject.springbackend.backend.entity.Comment;
+import finalproject.springbackend.backend.monitoring.AppMetrics;
 import finalproject.springbackend.backend.security.JwtUtil;
 import finalproject.springbackend.backend.service.CommentService;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.util.List;
 public class CommentController {
     private final CommentService commentService;
     private final JwtUtil jwtUtil;
+    private final AppMetrics metrics;
 
 
     @PostMapping
@@ -27,6 +29,7 @@ public class CommentController {
     ) {
         String email = jwtUtil.getEmailFromToken(token.replace("Bearer ", ""));
         Comment comment = commentService.createComment(postId, request.getContent(), email);
+        metrics.commentCreated();
         CommentResponse response = new CommentResponse(
                 comment.getId(),
                 comment.getContent(),
