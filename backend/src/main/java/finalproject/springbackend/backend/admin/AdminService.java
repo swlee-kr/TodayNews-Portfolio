@@ -33,7 +33,7 @@ public class AdminService {
         Totals totals = new Totals(
                 userRepo.count(), userRepo.countByRole("ADMIN"),
                 postRepo.count(), commentRepo.count(), newsRepo.count(),
-                newsRepo.countBySummarizedContentIsNullOrSummarizedContent(""));
+                newsRepo.countByHasSummaryFalse());
 
         Map<String, Long> byCategory = new LinkedHashMap<>();
         newsRepo.countGroupByCategory().stream()
@@ -42,10 +42,9 @@ public class AdminService {
 
         LocalDate today = LocalDate.now();
         LocalDateTime since = today.minusDays(6).atStartOfDay();
-        Map<LocalDate, Long> signups = userRepo.findByCreatedAtAfter(since).stream()
-                .collect(Collectors.groupingBy(u -> u.getCreatedAt().toLocalDate(), Collectors.counting()));
-        Map<LocalDate, Long> posts = postRepo.findByCreatedAtAfter(since).stream()
-                .collect(Collectors.groupingBy(p -> p.getCreatedAt().toLocalDate(), Collectors.counting()));
+        // 행 전체를 읽어 Java에서 묶지 않고, DB에서 날짜별 개수만 받는다
+        Map<LocalDate, Long> signups = toDateCountMap(userRepo.countDaily(since));
+        Map<LocalDate, Long> posts = toDateCountMap(postRepo.countDaily(since));
         List<DailyCount> days = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
@@ -68,6 +67,15 @@ public class AdminService {
                 .map(u -> new UserRow(u.getId(), u.getEmail(), u.getName(), u.getRole(), u.getCreatedAt(),
                         postCounts.getOrDefault(u.getId(), 0L), commentCounts.getOrDefault(u.getId(), 0L)))
                 .toList();
+    }
+
+    private static Map<LocalDate, Long> toDateCountMap(List<Object[]> rows) {
+        Map<LocalDate, Long> map = new HashMap<>();
+        for (Object[] r : rows) {
+            LocalDate d = r[0] instanceof java.sql.Date sd ? sd.toLocalDate() : (LocalDate) r[0];
+            map.put(d, ((Number) r[1]).longValue());
+        }
+        return map;
     }
 
     private static Map<Long, Long> toCountMap(List<Object[]> rows) {

@@ -30,7 +30,11 @@ public class NewsController {
         String cat = (category == null || category.isBlank() || category.equals("전체")) ? null : category;
         var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_SIZE),
                 Sort.by(Sort.Order.desc("pubDate"), Sort.Order.desc("id")));
-        return PageResponse.of(newsRepo.search(cat, likePattern(q), pageable), n -> n);
+        String like = likePattern(q);
+        var result = like != null ? newsRepo.searchItems(cat, like, pageable)
+                : cat != null ? newsRepo.findItemsByCategory(cat, pageable)
+                : newsRepo.findItems(pageable);
+        return PageResponse.of(result, n -> n);
     }
 
     /** 분류 탭에 표시할 건수. {"전체": n, "정치": n, ...} */

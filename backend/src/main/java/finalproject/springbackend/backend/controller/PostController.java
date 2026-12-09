@@ -38,7 +38,9 @@ public class PostController {
         Sort.Direction dir = "old".equals(sort) ? Sort.Direction.ASC : Sort.Direction.DESC;
         var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50),
                 Sort.by(new Sort.Order(dir, "createdAt"), new Sort.Order(dir, "id")));
-        return PageResponse.of(postRepository.search(NewsController.likePattern(q), pageable), PostDtos.Row::toSummary);
+        String like = NewsController.likePattern(q);
+        var rows = like == null ? postRepository.findRows(pageable) : postRepository.searchRows(like, pageable);
+        return PageResponse.of(rows, PostDtos.Row::toSummary);
     }
 
     @PostMapping
