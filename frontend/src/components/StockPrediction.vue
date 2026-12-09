@@ -1,68 +1,131 @@
 <template>
-  <div class="stock-prediction-modal" v-if="isOpen">
-    <div class="modal-content">
-      <div class="header">
-        <h1>📈 AI 주가 예측</h1>
-        <p>⚠️ 투자의 책임은 본인에게 있습니다</p>
-        <button class="close-button" @click="closeModal">&times;</button>
-      </div>
+  <transition name="fade">
+    <div v-if="isOpen" class="overlay" @click.self="closeModal">
+      <div
+        ref="dialogRef"
+        class="dialog stock"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stock-title"
+        tabindex="-1"
+      >
+        <header class="head">
+          <div class="head-icon"><AppIcon name="trending-up" :size="22" /></div>
+          <div>
+            <h2 id="stock-title" class="title">AI 주가 예측</h2>
+            <p class="sub">종목명을 입력하면 AI가 예상 흐름을 그래프로 보여줘요.</p>
+          </div>
+          <button class="icon-btn close" aria-label="닫기" @click="closeModal">
+            <AppIcon name="x" />
+          </button>
+        </header>
 
-      <div class="card">
-        <div class="search-section">
-          <h2 class="section-title">종목 검색</h2>
-          <div class="search-box">
-            <input
-              v-model="searchQuery"
-              @keyup.enter="searchStock"
-              class="search-input"
-              placeholder="종목명을 입력하세요 (예: 삼성전자, 현대차)"
-            />
+        <div class="body">
+          <form class="search-row" @submit.prevent="searchStock">
+            <label class="search">
+              <span class="sr-only">종목명</span>
+              <AppIcon name="search" :size="18" class="search-icon" />
+              <input
+                ref="inputRef"
+                name="stock"
+                autocomplete="off"
+                spellcheck="false"
+                v-model="searchQuery"
+                class="input search-input"
+                placeholder="예: 삼성전자…"
+                :aria-invalid="!!error"
+                aria-describedby="stock-error"
+              />
+            </label>
+            <button type="submit" class="btn btn-primary" :disabled="loading">
+              {{ loading ? "예측 중…" : "예측하기" }}
+            </button>
+          </form>
+
+          <div class="quick" aria-label="자주 찾는 종목">
+            <span class="quick-label">자주 찾는 종목</span>
             <button
-              @click="searchStock"
-              class="btn btn-primary"
+              v-for="name in popular"
+              :key="name"
+              type="button"
+              class="quick-chip"
               :disabled="loading"
+              @click="selectStock(name)"
             >
-              🔍 예측하기
+              {{ name }}
             </button>
           </div>
-        </div>
 
-        <div v-if="loading" class="loading">
-          <div class="spinner"></div>
-          <p>데이터를 불러오는 중입니다...</p>
-        </div>
+          <p v-if="error" id="stock-error" class="error" role="alert">
+            <AppIcon name="alert-triangle" :size="16" />
+            {{ error }}
+          </p>
 
-        <div v-if="error" class="error">
-          {{ error }}
-        </div>
+          <div class="result" aria-live="polite">
+            <div v-if="loading" class="state">
+              <div class="spinner"></div>
+              <p>{{ searchQuery }} 데이터를 분석하고 있어요…</p>
+            </div>
 
-        <div v-if="prediction" class="prediction-section">
-          <h2 class="prediction-title">{{ selectedStock }} 예측 결과</h2>
-          <div class="prediction-content">
-            <img
-              v-if="isPredictionImageUrl"
-              :src="prediction"
-              alt="예측 결과 이미지"
-            />
-            <div v-else>{{ prediction }}</div>
+            <div v-else-if="prediction" class="prediction">
+              <div class="prediction-head">
+                <h3 class="prediction-title">{{ selectedStock }}</h3>
+                <span class="badge">AI 예측</span>
+              </div>
+              <div class="prediction-body">
+                <img
+                  v-if="isPredictionImageUrl"
+                  :src="prediction"
+                  width="800"
+                  height="450"
+                  :alt="`${selectedStock} 주가 예측 그래프`"
+                />
+                <p v-else class="prediction-text">{{ prediction }}</p>
+              </div>
+            </div>
+
+            <div v-else-if="failed" class="state">
+              <AppIcon name="alert-triangle" />
+              <p class="state-title">예측 결과를 가져오지 못했어요</p>
+              <p>종목명을 확인하거나 잠시 후 다시 시도해주세요.</p>
+              <button type="button" class="btn btn-ghost" @click="searchStock">
+                <AppIcon name="refresh" />
+                다시 시도
+              </button>
+            </div>
+
+            <div v-else class="state placeholder">
+              <AppIcon name="trending-up" />
+              <p>예측할 종목을 검색하거나 위에서 골라보세요.</p>
+            </div>
           </div>
         </div>
+
+        <footer class="disclaimer">
+          <AppIcon name="info" :size="16" />
+          예측 결과는 참고용이며 투자 결과를 보장하지 않습니다. 투자의 책임은
+          본인에게 있습니다.
+        </footer>
       </div>
     </div>
-  </div>
+  </transition>
 </template>
 
 <script>
 import axios from "axios";
+import AppIcon from "./AppIcon.vue";
+import { trapFocus } from "@/utils/focusTrap";
 
 export default {
   name: "StockPrediction",
+  components: { AppIcon },
   props: {
     isOpen: {
       type: Boolean,
       required: true,
     },
   },
+  emits: ["close"],
   data() {
     return {
       searchQuery: "",
@@ -70,9 +133,30 @@ export default {
       selectedStock: "",
       loading: false,
       error: "",
+      failed: false,
+      popular: ["삼성전자", "SK하이닉스", "현대차", "NAVER", "카카오", "LG에너지솔루션"],
     };
   },
+  watch: {
+    isOpen(open) {
+      if (open) {
+        document.addEventListener("keydown", this.onKey);
+        document.body.style.overflow = "hidden";
+        this.$nextTick(() => this.$refs.inputRef?.focus());
+      } else {
+        document.removeEventListener("keydown", this.onKey);
+        document.body.style.overflow = "";
+      }
+    },
+  },
+  beforeUnmount() {
+    document.removeEventListener("keydown", this.onKey);
+  },
   methods: {
+    onKey(e) {
+      if (e.key === "Escape") this.closeModal();
+      trapFocus(e, this.$refs.dialogRef);
+    },
     closeModal() {
       this.$emit("close");
     },
@@ -85,10 +169,10 @@ export default {
 
       this.loading = true;
       this.error = "";
+      this.failed = false;
       this.prediction = "";
 
       try {
-        console.log("주식 예측 요청 시작:", this.searchQuery);
         const response = await axios.get(
           `https://openai.highbuff.com/?method=portfolioAI&name=${encodeURIComponent(
             this.searchQuery
@@ -101,26 +185,25 @@ export default {
           }
         );
 
-        console.log("주식 예측 응답:", response);
-
         if (response.data) {
           this.prediction = response.data;
           this.selectedStock = this.searchQuery;
-          console.log("예측 결과 처리 완료:", this.prediction);
         } else {
-          console.error("예측 데이터 형식 오류:", response.data);
+          this.failed = true;
           this.error = "예측 데이터를 불러올 수 없습니다.";
         }
       } catch (error) {
-        console.error("예측 API 에러:", error.response || error);
+        this.failed = true;
         if (error.response && error.response.status === 429) {
           this.error = "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.";
         } else {
-          this.error = error.response
-            ? `API 오류 (${error.response.status}): ${
-                error.response.data?.message || "알 수 없는 오류"
-              }`
-            : "예측 요청 중 오류가 발생했습니다. 종목명을 다시 확인해주세요.";
+          const status = error.response?.status;
+          this.error =
+            status >= 500
+              ? `예측 서버가 응답하지 않아요 (${status}).`
+              : status
+              ? error.response.data?.message || `요청을 처리하지 못했어요 (${status}).`
+              : "네트워크 연결을 확인해주세요.";
         }
       } finally {
         this.loading = false;
@@ -131,296 +214,239 @@ export default {
       this.searchQuery = stockName;
       this.searchStock();
     },
-
-
   },
   computed: {
     isPredictionImageUrl() {
       return (
         typeof this.prediction === "string" &&
-        (this.prediction.endsWith(".png") ||
-          this.prediction.endsWith(".jpg") ||
-          this.prediction.endsWith(".jpeg") ||
-          this.prediction.endsWith(".gif"))
+        /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(this.prediction)
       );
     },
   },
-  mounted() {},
 };
 </script>
 
 <style scoped>
-.stock-prediction-modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
+.stock {
+  max-width: 860px;
 }
 
-.modal-content {
-  background: white;
-  border-radius: 20px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
-  padding: 30px;
-  max-width: 1200px;
-  width: 90%;
-  max-height: 90vh;
-  overflow-y: auto;
+.stock:focus {
+  outline: none;
 }
 
-.header {
-  text-align: center;
-  margin-bottom: 40px;
-  color: #333;
+.head {
   position: relative;
-}
-
-.header h1 {
-  font-size: 2.5rem;
-  margin-bottom: 10px;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
-}
-
-.header p {
-  font-size: 1.1rem;
-  color: #dc3545;
-  font-weight: bold;
-  background-color: #f8d7da;
-  padding: 8px 15px;
-  border-radius: 8px;
-  display: inline-block;
-  margin-top: 15px;
-  opacity: 1;
-}
-
-.close-button {
-  position: absolute;
-  top: 0px;
-  right: 0px;
-  background: none;
-  border: none;
-  font-size: 30px;
-  cursor: pointer;
-  color: #666;
-  padding: 5px;
-}
-
-.close-button:hover {
-  color: #333;
-}
-
-.card {
-  background: white;
-  border-radius: 20px;
-  box-shadow: none;
-  padding: 0px;
-  margin-bottom: 0px;
-  backdrop-filter: none;
-  border: none;
-}
-
-.search-section {
-  margin-bottom: 30px;
-}
-
-.search-box {
   display: flex;
-  gap: 15px;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--up-soft);
+  color: var(--up);
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.sub {
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.close {
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+.body {
+  padding: 24px 28px;
+}
+
+.search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.search {
+  position: relative;
+  flex: 1;
+}
+
+.search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  pointer-events: none;
 }
 
 .search-input {
-  flex: 1;
-  padding: 15px;
-  border: 2px solid #e0e0e0;
-  border-radius: 15px;
-  font-size: 16px;
-  transition: all 0.3s ease;
+  padding-left: 40px;
 }
 
-.search-input:focus {
-  outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+.search-row .btn {
+  min-height: 46px;
+  min-width: 110px;
 }
 
-.btn {
-  padding: 15px 30px;
-  border: none;
-  border-radius: 15px;
-  font-size: 16px;
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.quick-label {
+  font-size: 13px;
   font-weight: 600;
+  color: var(--text-3);
+  margin-right: 4px;
+}
+
+.quick-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
   cursor: pointer;
-  transition: all 0.3s ease;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  transition: border-color 0.15s var(--ease), color 0.15s var(--ease),
+    background-color 0.15s var(--ease);
 }
 
-.btn-primary {
-  background: linear-gradient(135deg, #667eea, #764ba2);
-  color: white;
+.quick-chip:hover:not(:disabled) {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--surface-2);
 }
 
-.btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
-}
-
-.btn-secondary {
-  background: linear-gradient(135deg, #f093fb, #f5576c);
-  color: white;
-}
-
-.btn-secondary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 5px 15px rgba(245, 87, 108, 0.4);
-}
-
-.market-cap-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 20px;
-  margin-bottom: 20px;
-}
-
-.stock-item {
-  background: linear-gradient(135deg, #f6f9fc, #ffffff);
-  border: 2px solid #e0e0e0;
-  border-radius: 15px;
-  padding: 20px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  position: relative;
-  overflow: hidden;
-}
-
-.stock-item:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
-  border-color: #667eea;
-}
-
-.stock-item::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, #667eea, #764ba2);
-}
-
-.stock-name {
-  font-size: 1.3rem;
-  font-weight: 700;
-  color: #333;
-  margin-bottom: 10px;
-}
-
-.stock-cap {
-  font-size: 1.1rem;
-  color: #666;
-  font-weight: 500;
-}
-
-.prediction-section {
-  background: linear-gradient(135deg, #ffecd2, #fcb69f);
-  border-radius: 20px;
-  padding: 30px;
-  margin-top: 20px;
-}
-
-.prediction-title {
-  font-size: 2rem;
-  color: #333;
-  margin-bottom: 20px;
-  text-align: center;
-}
-
-.prediction-content {
-  background: white;
-  border-radius: 15px;
-  padding: 25px;
-  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-  white-space: pre-wrap;
-  line-height: 1.6;
-  font-size: 1.1rem;
-}
-
-.loading {
-  text-align: center;
-  padding: 40px;
-}
-
-.spinner {
-  width: 50px;
-  height: 50px;
-  border: 5px solid #f3f3f3;
-  border-top: 5px solid #667eea;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin: 0 auto 20px;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
+.quick-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .error {
-  background: linear-gradient(135deg, #ff9a9e, #fecfef);
-  border-radius: 15px;
-  padding: 20px;
-  text-align: center;
-  color: #721c24;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 14px;
   font-weight: 600;
 }
 
-.section-title {
-  font-size: 1.8rem;
-  color: #333;
-  margin-bottom: 20px;
+.result {
+  margin-top: 20px;
+  min-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+}
+
+.result .state {
+  flex: 1;
+  justify-content: center;
+}
+
+.prediction {
+  padding: 20px;
+}
+
+.prediction-head {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-bottom: 14px;
 }
 
-.section-title::before {
-  content: "";
-  width: 4px;
-  height: 30px;
-  background: linear-gradient(135deg, #667eea, #764ba2);
-  border-radius: 2px;
+.prediction-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
 }
 
-@media (max-width: 768px) {
-  .modal-content {
-    padding: 20px;
-  }
-  .header h1 {
-    font-size: 2rem;
-  }
+.badge {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
 
-  .search-box {
+.prediction-body {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.prediction-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.prediction-text {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 28px;
+  border-top: 1px solid var(--line);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 0 0 20px 20px;
+}
+
+.disclaimer svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .head,
+  .body {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .search-row {
     flex-direction: column;
   }
-
-  .market-cap-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .card {
-    padding: 20px;
+  .disclaimer {
+    padding: 12px 20px;
+    border-radius: 0;
   }
 }
 </style>

@@ -40,6 +40,7 @@ const routes = [
     path: "/board/write",
     name: "post-write",
     component: PostWriteView,
+    meta: { requiresAuth: true },
   },
 ];
 

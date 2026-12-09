@@ -1,96 +1,124 @@
 <template>
-  <div class="intro-container">
-    <div class="intro-content">
-      <h1>AI 투자전략</h1>
-      <p>매일 업데이트되는 최신 주식 정보와 투자 전략을 만나보세요.</p>
-      <button class="stock-prediction-button" @click="showStockPrediction">
-        <span class="button-inner-content">
-          <i class="fas fa-chart-line"></i> 주가 예측
-        </span>
-      </button>
+  <section class="masthead">
+    <div class="container masthead-inner" data-enter>
+      <div class="copy">
+        <p class="dateline num">{{ today }}</p>
+        <h1 class="title">오늘의 경제 뉴스,<br />AI가 핵심만 정리했습니다</h1>
+        <p class="lede">
+          연합뉴스 기사를 카테고리별로 모으고 요약과 관련 종목까지 한 번에
+          보여드려요.
+        </p>
+      </div>
+      <div class="cta card">
+        <div class="cta-icon"><AppIcon name="trending-up" :size="22" /></div>
+        <div class="cta-text">
+          <p class="cta-title">관심 종목의 흐름이 궁금하다면</p>
+          <p class="cta-sub">종목명만 입력하면 AI 예측 그래프를 보여드려요.</p>
+        </div>
+        <button class="btn btn-primary" @click="$emit('show-stock-prediction')">
+          주가 예측하기
+          <AppIcon name="arrow-right" />
+        </button>
+      </div>
     </div>
-  </div>
+  </section>
 </template>
 
-<script>
-export default {
-  name: "AppIntro",
-  methods: {
-    showStockPrediction() {
-      this.$emit("show-stock-prediction");
-    },
-  },
-};
+<script setup>
+import { defineEmits } from "vue";
+import AppIcon from "./AppIcon.vue";
+
+defineEmits(["show-stock-prediction"]);
+
+const today = new Intl.DateTimeFormat("ko-KR", {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  weekday: "long",
+}).format(new Date());
 </script>
 
 <style scoped>
-.intro-container {
-  position: relative;
-  background-image: url("https://media.istockphoto.com/id/1358927461/photo/currency-and-exchange-stock-chart-for-finance-and-economy-display.jpg?s=612x612&w=0&k=20&c=vkAkyHjS9zXQJGw9eQXrD4e7nxGW4xHs-y1Qox-92DA=");
-  background-size: cover;
-  background-position: center;
-  color: white;
-  border-radius: 15px;
-  overflow: hidden;
-  margin-bottom: 2rem;
-  padding: 4rem 2rem;
+.masthead {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
-.intro-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
+.masthead-inner {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 32px;
+  padding-top: 48px;
+  padding-bottom: 40px;
 }
 
-.intro-content h1 {
-  font-size: 2.5rem;
-  margin-bottom: 1rem;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+.dateline {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-3);
+  margin-bottom: 12px;
 }
 
-.intro-content p {
-  font-size: 1.2rem;
-  margin-bottom: 2rem;
-  opacity: 0.97;
-  color: #fff;
-  font-weight: bold;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-.stock-prediction-button {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  border: none;
-  padding: 15px 30px;
-  border-radius: 30px;
-  font-size: 16px;
-  cursor: pointer;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  transition: all 0.3s ease;
-  justify-content: center;
+.title {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  text-wrap: balance;
 }
 
-.stock-prediction-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+.lede {
+  margin-top: 14px;
+  max-width: 520px;
+  font-size: 17px;
+  color: var(--text-2);
 }
 
-.button-inner-content {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+.cta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  width: 360px;
+  padding: 20px;
+  background: var(--paper);
+  box-shadow: none;
 }
 
-.stock-prediction-button i {
-  font-size: 18px;
+.cta-icon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--up-soft);
+  color: var(--up);
 }
 
-.stock-prediction-button span {
-  /* display: inline-block; 제거 */
+.cta-title {
+  font-weight: 700;
+}
+
+.cta-sub {
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.cta .btn {
+  grid-column: 1 / -1;
+  margin-top: 14px;
+}
+
+@media (max-width: 860px) {
+  .masthead-inner {
+    grid-template-columns: 1fr;
+    padding-top: 32px;
+    padding-bottom: 28px;
+  }
+  .cta {
+    width: 100%;
+  }
 }
 </style>

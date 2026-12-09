@@ -1,94 +1,97 @@
 <template>
-  <div class="auth-page">
-    <div class="auth-container">
-      <div class="nav-links">
-        <router-link to="/login" class="nav-link">로그인</router-link>
-        <router-link to="/register" class="nav-link active"
-          >회원가입</router-link
-        >
+  <AuthLayout title="계정 만들기" subtitle="30초면 가입하고 AI 뉴스 요약을 바로 볼 수 있어요.">
+    <form class="form" @submit.prevent="handleRegister" novalidate>
+      <div class="field">
+        <label class="field-label" for="reg-name">이름</label>
+        <input
+          id="reg-name"
+          name="name"
+          v-model="name"
+          type="text"
+          class="input"
+          autocomplete="name"
+          required
+          placeholder="예: 홍길동"
+        />
       </div>
-
-      <h1 class="auth-title">회원가입</h1>
-
-      <form @submit.prevent="handleRegister">
-        <div class="form-group">
-          <label class="form-label">이름</label>
-          <input
-            type="text"
-            class="form-input"
-            v-model="name"
-            required
-            placeholder="이름을 입력하세요"
-          />
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">이메일</label>
-          <input
-            type="email"
-            class="form-input"
-            v-model="email"
-            required
-            placeholder="이메일을 입력하세요"
-          />
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">비밀번호</label>
-          <input
-            type="password"
-            class="form-input"
-            v-model="password"
-            required
-            placeholder="비밀번호를 입력하세요"
-          />
-        </div>
-
-        <button type="submit" class="btn-primary">회원가입</button>
-      </form>
-    </div>
-  </div>
+      <div class="field">
+        <label class="field-label" for="reg-email">이메일</label>
+        <input
+          id="reg-email"
+          name="email"
+          spellcheck="false"
+          autocapitalize="off"
+          v-model="email"
+          type="email"
+          class="input"
+          autocomplete="email"
+          required
+          placeholder="name@example.com"
+        />
+      </div>
+      <div class="field">
+        <label class="field-label" for="reg-password">비밀번호</label>
+        <input
+          id="reg-password"
+          name="password"
+          v-model="password"
+          type="password"
+          class="input"
+          autocomplete="new-password"
+          required
+          placeholder="8자 이상 권장…"
+        />
+      </div>
+      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <button type="submit" class="btn btn-primary btn-block submit" :disabled="submitting">
+        {{ submitting ? "가입 중…" : "회원가입" }}
+      </button>
+    </form>
+    <p class="alt">
+      이미 계정이 있나요?
+      <router-link to="/login">로그인</router-link>
+    </p>
+  </AuthLayout>
 </template>
 
 <script>
 import axios from "axios";
+import AuthLayout from "@/components/AuthLayout.vue";
 
 const API_BASE_URL = process.env.VUE_APP_API_BASE_URL || "/api";
 
 export default {
   name: "RegisterView",
+  components: { AuthLayout },
   data() {
     return {
       name: "",
       email: "",
       password: "",
+      error: "",
+      submitting: false,
     };
   },
   methods: {
     async handleRegister() {
+      if (!this.name || !this.email || !this.password) {
+        this.error = "이름, 이메일, 비밀번호를 모두 입력해주세요.";
+        return;
+      }
+      this.error = "";
+      this.submitting = true;
       try {
         await axios.post(
           `${API_BASE_URL}/auth/register`,
-          {
-            name: this.name,
-            email: this.email,
-            password: this.password,
-          },
-          {
-            headers: {
-              "Content-Type": "application/json",
-            },
-          }
+          { name: this.name, email: this.email, password: this.password },
+          { headers: { "Content-Type": "application/json" } }
         );
-
-        alert("회원가입 성공!");
-        this.$router.push("/login");
+        this.$router.push({ path: "/login", query: { registered: "1" } });
       } catch (error) {
-        console.error("Registration error:", error);
-        alert(
-          "회원가입 실패: " +
-            (error.response?.data?.message || "알 수 없는 오류")
-        );
+        this.error =
+          error.response?.data?.message || "회원가입에 실패했어요. 다시 시도해주세요.";
+      } finally {
+        this.submitting = false;
       }
     },
   },
@@ -96,128 +99,35 @@ export default {
 </script>
 
 <style scoped>
-.auth-page {
-  min-height: 100vh;
-  width: 100%;
-  background-color: #f5f5f5;
+.form {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  box-sizing: border-box;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.auth-container {
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-  padding: 40px;
-  width: 100%;
-  max-width: 420px;
-  box-sizing: border-box;
+.submit {
+  margin-top: 6px;
+  min-height: 48px;
 }
 
-.auth-title {
-  font-size: 28px;
-  font-weight: 600;
-  text-align: center;
-  margin-bottom: 32px;
-  color: #333;
-}
-
-.form-group {
-  margin-bottom: 20px;
-  width: 100%;
-}
-
-.form-label {
-  display: block;
-  font-weight: 500;
-  color: #555;
-  margin-bottom: 8px;
-}
-
-.form-input {
-  width: 100%;
-  padding: 12px 16px;
-  border: 1.5px solid #e1e5e9;
-  border-radius: 8px;
-  font-size: 16px;
-  transition: border-color 0.2s;
-  box-sizing: border-box;
-  display: block;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: #4f75ff;
-}
-
-.checkbox-group {
-  display: flex;
-  align-items: center;
-  margin-bottom: 24px;
-  width: 100%;
-}
-
-.checkbox {
-  margin-right: 8px;
-}
-
-.checkbox-label {
-  color: #666;
+.form-error {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 14px;
-}
-
-.btn-primary {
-  width: 100%;
-  background: #4f75ff;
-  color: white;
-  border: none;
-  padding: 14px;
-  border-radius: 8px;
-  font-size: 16px;
   font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  box-sizing: border-box;
-  display: block;
 }
 
-.btn-primary:hover {
-  background: #3d5fd9;
+.alt {
+  margin-top: 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-3);
 }
 
-.nav-links {
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  margin-bottom: 20px;
-}
-
-.nav-link {
-  color: #666;
+.alt a {
+  font-weight: 700;
   text-decoration: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  transition: all 0.2s;
-}
-
-.nav-link.active {
-  background: #4f75ff;
-  color: white;
-}
-
-.nav-link:hover {
-  background: #f0f0f0;
-}
-
-.nav-link.active:hover {
-  background: #3d5fd9;
-}
-
-
-* {
-  box-sizing: border-box;
 }
 </style>

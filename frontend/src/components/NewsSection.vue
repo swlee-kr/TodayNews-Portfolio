@@ -1,466 +1,486 @@
 <template>
-  <div class="news-section">
-    <div class="category-search-row">
-      <div class="category-tabs">
+  <section class="news container" aria-labelledby="news-heading">
+    <div class="toolbar">
+      <div class="tabs" role="group" aria-label="뉴스 카테고리">
         <button
           v-for="category in categories"
           :key="category"
-          :class="['tab-button', { active: selectedCategory === category }]"
+          type="button"
+          :aria-pressed="selectedCategory === category"
+          :class="['tab', { active: selectedCategory === category }]"
           @click="selectCategory(category)"
         >
           {{ category }}
+          <span class="tab-count num">{{ countFor(category) }}</span>
         </button>
       </div>
-      <div class="search-box">
+      <label class="search">
+        <span class="sr-only">전체 뉴스 검색</span>
+        <AppIcon name="search" :size="18" class="search-icon" />
         <input
-          type="text"
           v-model="searchQuery"
-          placeholder="전체 뉴스 검색..."
-          @input="handleSearch"
-          @keyup.enter="performSearch"
+          type="search"
+          name="q"
+          autocomplete="off"
+          class="input search-input"
+          placeholder="제목, 요약, 종목으로 검색…"
         />
-        <button class="search-button" @click="performSearch">
-          <i class="fas fa-search"></i> 검색
-        </button>
+      </label>
+    </div>
+
+    <div class="list-head">
+      <h2 id="news-heading" class="list-title">
+        {{ searchQuery ? `‘${searchQuery}’ 검색 결과` : `${selectedCategory} 뉴스` }}
+      </h2>
+      <span v-if="!loading && !error" class="list-count num">
+        {{ filteredPosts.length }}건
+      </span>
+    </div>
+
+    <!-- 로딩: 레이아웃이 흔들리지 않도록 스켈레톤 카드 -->
+    <div v-if="loading" class="grid" aria-busy="true" aria-label="뉴스 불러오는 중">
+      <div v-for="n in 8" :key="n" class="news-card card skeleton-card">
+        <div class="skeleton" style="width: 64px; height: 20px"></div>
+        <div class="skeleton" style="width: 100%; height: 18px; margin-top: 16px"></div>
+        <div class="skeleton" style="width: 80%; height: 18px; margin-top: 8px"></div>
+        <div class="skeleton" style="width: 100%; height: 14px; margin-top: 20px"></div>
+        <div class="skeleton" style="width: 60%; height: 14px; margin-top: 8px"></div>
       </div>
     </div>
 
-    <section class="recent-posts">
-      <h2>{{ searchQuery ? "검색 결과" : selectedCategory + " 뉴스" }}</h2>
-      <div v-if="loading" class="loading-spinner"></div>
-      <div v-else-if="error" class="error-message">
-        {{ error }}
-      </div>
-      <div v-else-if="filteredPosts.length === 0" class="no-results">
-        {{ searchQuery ? "검색 결과가 없습니다." : "아직 뉴스가 없습니다." }}
-      </div>
-      <div v-else class="posts-list">
-        <div
-          v-for="post in filteredPosts"
-          :key="post.id"
-          class="post-item"
-          @click="showNewsDetail(post)"
-        >
-          <div class="post-header">
-            <span class="category-tag">{{ post.category }}</span>
-            <span class="date">{{ formatDate(post.pubDate) }}</span>
+    <div v-else-if="error" class="card state" role="alert">
+      <AppIcon name="alert-triangle" />
+      <p class="state-title">뉴스를 불러오지 못했어요</p>
+      <p>{{ error }}</p>
+      <button class="btn btn-ghost" @click="fetchAllNews">
+        <AppIcon name="refresh" />
+        다시 시도
+      </button>
+    </div>
+
+    <div v-else-if="filteredPosts.length === 0" class="card state">
+      <AppIcon name="inbox" />
+      <p class="state-title">
+        {{ searchQuery ? "검색 결과가 없어요" : "아직 수집된 뉴스가 없어요" }}
+      </p>
+      <p v-if="searchQuery">다른 키워드로 검색하거나 카테고리를 바꿔보세요.</p>
+      <button v-if="searchQuery" class="btn btn-ghost" @click="searchQuery = ''">
+        검색어 지우기
+      </button>
+    </div>
+
+    <ul v-else class="grid">
+      <li
+        v-for="(post, i) in filteredPosts"
+        :key="post.id"
+        :class="{ lead: i === 0 && !searchQuery }"
+      >
+        <article class="news-card card">
+          <div class="meta">
+            <span class="chip" :data-cat="post.category">{{ post.category }}</span>
+            <span class="time num">
+              <AppIcon name="clock" :size="13" />
+              {{ timeAgo(post.pubDate) }}
+            </span>
           </div>
-          <h3>{{ post.title }}</h3>
-        </div>
-      </div>
-    </section>
-  </div>
+          <h3 class="headline">
+            <button type="button" class="card-link" @click="openDetail(post)">
+              {{ post.title }}
+            </button>
+          </h3>
+          <p v-if="summaryPreview(post)" class="preview">
+            <AppIcon name="sparkles" :size="14" class="ai-mark" />
+            {{ summaryPreview(post) }}
+          </p>
+          <div class="foot">
+            <span class="source">{{ post.source || "연합뉴스" }}</span>
+            <span class="more" aria-hidden="true">
+              AI 요약 보기
+              <AppIcon name="arrow-right" :size="15" />
+            </span>
+          </div>
+        </article>
+      </li>
+    </ul>
+
+    <NewsDetailModal :post="selectedPost" @close="selectedPost = null" />
+  </section>
 </template>
 
-<script>
-import Swal from "sweetalert2";
+<script setup>
+import { ref, computed, onMounted, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
+import AppIcon from "./AppIcon.vue";
+import NewsDetailModal from "./NewsDetailModal.vue";
+import { summaryPreview, timeAgo } from "@/utils/news";
 
-export default {
-  name: "NewsSection",
-  data() {
-    return {
-      selectedCategory: "전체",
-      categories: ["전체", "정치", "경제", "마켓", "산업", "세계"],
-      allPosts: [],
-      loading: false,
-      error: null,
-      searchQuery: "",
-      API_BASE_URL: `${process.env.VUE_APP_API_BASE_URL || "/api"}/news`,
-    };
-  },
-  computed: {
-    filteredPosts() {
-      let posts = this.allPosts;
-      if (this.selectedCategory !== "전체") {
-        posts = posts.filter((post) => post.category === this.selectedCategory);
-      }
-      if (this.searchQuery) {
-        const query = this.searchQuery.toLowerCase();
-        posts = posts.filter(
-          (post) =>
-            post.title.toLowerCase().includes(query) ||
-            (post.summarizedContent &&
-              post.summarizedContent.toLowerCase().includes(query)) ||
-            post.source.toLowerCase().includes(query) ||
-            post.category.toLowerCase().includes(query)
-        );
-      }
-      return posts;
-    },
-  },
-  methods: {
-    async fetchAllNews() {
-      this.loading = true;
-      this.error = null;
-      try {
-        const response = await axios.get(this.API_BASE_URL);
-        this.allPosts = response.data;
-      } catch (err) {
-        this.error =
-          "뉴스 기사를 불러오는데 실패했습니다. 서버 상태를 확인해주세요.";
-      } finally {
-        this.loading = false;
-      }
-    },
-    performSearch() {},
-    handleSearch() {},
-    selectCategory(category) {
-      this.selectedCategory = category;
-      this.searchQuery = "";
-    },
-    formatDate(dateString) {
-      if (!dateString) return "";
-      const d = new Date(dateString);
-      return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(
-        2,
-        "0"
-      )}.${String(d.getDate()).padStart(2, "0")}`;
-    },
-    showNewsDetail(post) {
-      let summary = post.summarizedContent;
-      try {
-        const parsed = JSON.parse(summary);
-        summary = parsed["심층분석"] || summary;
-      } catch (e) {
-        // 무시
-      }
-      const formattedSummary = summary
-        .split("\n")
-        .map((line) => {
-          if (line.startsWith("[") && line.includes("]")) {
-            return `<strong class="summary-category">${line}</strong>`;
-          }
-          return `<p class="summary-text">${line}</p>`;
-        })
-        .join("<br>");
-      Swal.fire({
-        title: post.title,
-        html: `
-          <div class="news-detail">
-            <div class="news-content">
-              ${formattedSummary || "요약된 내용이 없습니다."}
-            </div>
-            <div class="original-link">
-              <a href="${post.link}" target="_blank">원본 기사 보기</a>
-            </div>
-          </div>
-        `,
-        width: "800px",
-        showCloseButton: true,
-        showConfirmButton: false,
-        customClass: {
-          container: "news-popup",
-          popup: "news-popup-content",
-        },
-      });
-    },
-  },
-  mounted() {
-    this.fetchAllNews();
-  },
-};
+const API_BASE_URL = `${process.env.VUE_APP_API_BASE_URL || "/api"}/news`;
+const categories = ["전체", "정치", "경제", "마켓", "산업", "세계"];
+
+const route = useRoute();
+const router = useRouter();
+
+// 카테고리·검색어를 URL에 남겨 새로고침·공유해도 같은 화면이 보이게 한다
+const selectedCategory = ref(
+  categories.includes(route.query.cat) ? route.query.cat : "전체"
+);
+const allPosts = ref([]);
+const loading = ref(false);
+const error = ref(null);
+const searchQuery = ref(typeof route.query.q === "string" ? route.query.q : "");
+const selectedPost = ref(null);
+
+const sortedPosts = computed(() =>
+  [...allPosts.value].sort(
+    (a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0)
+  )
+);
+
+const filteredPosts = computed(() => {
+  let posts = sortedPosts.value;
+  if (selectedCategory.value !== "전체") {
+    posts = posts.filter((p) => p.category === selectedCategory.value);
+  }
+  const q = searchQuery.value.trim().toLowerCase();
+  if (q) {
+    posts = posts.filter((p) =>
+      [p.title, p.summarizedContent, p.source, p.category]
+        .filter(Boolean)
+        .some((field) => field.toLowerCase().includes(q))
+    );
+  }
+  return posts;
+});
+
+function countFor(category) {
+  if (category === "전체") return allPosts.value.length;
+  return allPosts.value.filter((p) => p.category === category).length;
+}
+
+async function fetchAllNews() {
+  loading.value = true;
+  error.value = null;
+  try {
+    const response = await axios.get(API_BASE_URL);
+    allPosts.value = Array.isArray(response.data) ? response.data : [];
+  } catch (err) {
+    error.value = "서버 상태를 확인한 뒤 다시 시도해주세요.";
+  } finally {
+    loading.value = false;
+  }
+}
+
+function selectCategory(category) {
+  selectedCategory.value = category;
+  searchQuery.value = "";
+}
+
+function openDetail(post) {
+  selectedPost.value = post;
+}
+
+watch([selectedCategory, searchQuery], ([cat, q]) => {
+  const query = {};
+  if (cat !== "전체") query.cat = cat;
+  if (q.trim()) query.q = q.trim();
+  router.replace({ query });
+});
+
+onMounted(fetchAllNews);
 </script>
 
 <style scoped>
-.news-section {
-  padding: 20px;
-  max-width: 1600px;
-  margin: 0 auto;
+.news {
+  padding-top: 28px;
 }
 
-
-.category-search-row {
+/* ── Toolbar ── */
+.toolbar {
+  position: sticky;
+  top: 64px;
+  z-index: 20;
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  background: var(--paper);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  display: inline-flex;
   align-items: center;
-  padding: 0 20px;
-  margin-bottom: 20px;
-  gap: 24px;
-}
-
-.category-tabs {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.search-box {
-  max-width: 400px;
-  min-width: 220px;
-  flex-shrink: 0;
-  display: flex;
-  gap: 10px;
-  margin-left: auto;
-}
-.search-box input {
-  flex: 1;
-  padding: 12px 20px;
-  border: 2px solid #e0e0e0;
-  border-radius: 25px;
-  font-size: 1rem;
-  transition: all 0.3s ease;
-}
-.search-box input:focus {
-  outline: none;
-  border-color: #3498db;
-  box-shadow: 0 0 5px rgba(52, 152, 219, 0.3);
-}
-.search-button {
-  padding: 12px 25px;
-  background-color: #3498db;
-  color: white;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
   border: none;
-  border-radius: 25px;
-  cursor: pointer;
-  transition: background-color 0.3s ease;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 1rem;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 600;
   white-space: nowrap;
-}
-.search-button:hover {
-  background-color: #2980b9;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 
-.loading-spinner {
-  border: 4px solid rgba(0, 0, 0, 0.1);
-  border-top: 4px solid #3498db;
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  animation: spin 1s linear infinite;
-  margin: 50px auto;
+.tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
+
+.tab.active {
+  background: var(--ink);
+  color: #fff;
 }
-.error-message {
-  text-align: center;
-  padding: 30px;
-  color: #e74c3c;
-  font-size: 1.2rem;
-  background-color: #ffe0e0;
-  border: 1px solid #e74c3c;
-  border-radius: 8px;
-  margin-top: 20px;
+
+.tab-count {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.6;
 }
-.no-results {
-  text-align: center;
-  padding: 40px;
-  color: #666;
-  font-size: 1.1rem;
-  background-color: #f9f9f9;
-  border-radius: 8px;
-  margin-top: 20px;
-}
-.tab-button {
-  padding: 8px 16px;
-  border: none;
-  border-radius: 20px;
-  background-color: #f0f0f0;
-  color: #666;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-.tab-button:hover {
-  background-color: #e0e0e0;
-}
-.tab-button.active {
-  background-color: #2c3e50;
-  color: white;
-}
-.recent-posts {
-  background-color: #f9f9f9;
-  padding: 20px;
-  border-radius: 8px;
-}
-.posts-list {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 15px;
-  margin: 0 auto;
-}
-.post-item {
-  padding: 15px;
-  background: linear-gradient(135deg, #2c3e50, #3498db);
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  cursor: pointer;
-  transition: all 0.3s ease;
+
+.search {
   position: relative;
-  overflow: hidden;
-  height: 150px;
+  flex: 0 1 340px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.search-input {
+  padding-left: 40px;
+  min-height: 46px;
+}
+
+/* ── List ── */
+.list-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 20px 0 16px;
+}
+
+.list-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.list-count {
+  font-size: 15px;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid > li {
+  display: flex;
+}
+
+.news-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-height: 220px;
+  padding: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), box-shadow 0.2s var(--ease),
+    transform 0.2s var(--ease);
 }
-.post-item:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+
+.news-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
 }
-.post-header {
+
+/* 제목 버튼이 카드 전체를 덮어 어디를 눌러도 열린다 */
+.card-link {
+  all: unset;
+  cursor: pointer;
+}
+
+.card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+
+.card-link:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.news-card:focus-within {
+  border-color: var(--line-strong);
+}
+
+.news-card:hover .headline {
+  color: var(--accent);
+}
+
+.meta {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  justify-content: space-between;
+  gap: 8px;
 }
-.category-tag {
-  background-color: rgba(255, 255, 255, 0.2);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  color: white;
+
+.time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-3);
 }
-.date {
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 0.7rem;
-}
-h3 {
-  color: white;
-  margin: 5px 0;
-  font-size: 0.9rem;
-  line-height: 1.3;
+
+.headline {
+  margin-top: 14px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--text);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: color 0.15s var(--ease);
+}
+
+.preview {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.post-footer {
+
+.ai-mark {
+  display: inline;
+  vertical-align: -2px;
+  color: var(--accent);
+  margin-right: 2px;
+}
+
+.foot {
   margin-top: auto;
-}
-.source {
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 0.7rem;
-}
-:deep(.news-popup-content) {
-  max-width: 800px;
-  width: 90%;
-  border-radius: 16px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, system-ui,
-    Roboto, sans-serif;
-}
-:deep(.news-detail) {
-  text-align: left;
-  padding: 30px;
-  background: #ffffff;
-  border-radius: 16px;
-}
-:deep(.news-meta) {
+  padding-top: 16px;
   display: flex;
-  gap: 15px;
-  margin-bottom: 25px;
-  color: #666;
-  font-size: 0.9rem;
-  flex-wrap: wrap;
-  padding-bottom: 15px;
-  border-bottom: 1px solid #eee;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
 }
-:deep(.news-meta span) {
-  background: #f5f5f5;
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-weight: 500;
-}
-:deep(.news-content) {
-  line-height: 1.8;
-  color: #333;
-  font-size: 1.1rem;
-  margin: 20px 0;
-  white-space: pre-line;
-  font-weight: 400;
-}
-:deep(.news-content p) {
-  margin-bottom: 1.5em;
-  text-align: justify;
-  word-break: keep-all;
-  letter-spacing: -0.02em;
-  line-height: 1.8;
-}
-:deep(.news-content .category-section) {
-  margin: 2em 0;
-  padding: 1em;
-  background: #f8f9fa;
-  border-radius: 8px;
-}
-:deep(.news-content .category-section h3) {
-  color: #2c3e50;
-  font-size: 1.1em;
+
+.source {
+  color: var(--text-3);
   font-weight: 600;
-  margin-bottom: 0.8em;
-  padding-bottom: 0.5em;
-  border-bottom: 2px solid #e9ecef;
 }
-:deep(.news-content .category-section p) {
-  margin-bottom: 0;
-  color: #495057;
-}
-:deep(.news-content p:first-child) {
-  font-size: 1.2em;
-  font-weight: 500;
-  color: #2c3e50;
-  margin-bottom: 1.5em;
-}
-:deep(.news-content p:last-child) {
-  margin-bottom: 0;
-}
-:deep(.original-link) {
-  margin-top: 30px;
-  text-align: right;
-  padding-top: 20px;
-  border-top: 1px solid #eee;
-}
-:deep(.original-link a) {
-  color: #3498db;
-  text-decoration: none;
-  font-weight: 600;
-  padding: 10px 20px;
-  background: #f8f9fa;
-  border-radius: 25px;
-  transition: all 0.3s ease;
-}
-:deep(.original-link a:hover) {
-  background: #3498db;
-  color: white;
-  text-decoration: none;
-}
-:deep(.swal2-title) {
-  font-size: 1.5rem;
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-weight: 700;
-  color: #2c3e50;
-  margin-bottom: 20px;
-  line-height: 1.4;
+  color: var(--accent);
 }
-:deep(.swal2-close) {
-  color: #666;
-  font-size: 1.5rem;
-  transition: all 0.3s ease;
+
+/* 대표 기사: 두 칸 차지 */
+.lead {
+  grid-column: span 2;
 }
-:deep(.swal2-close:hover) {
-  color: #3498db;
-  transform: rotate(90deg);
+
+.lead .news-card {
+  background: var(--ink);
+  border-color: var(--ink);
+  padding: 28px;
 }
-:deep(.summary-category) {
-  display: block;
-  color: #2c3e50;
-  font-size: 1.1em;
-  margin: 1.2em 0 0.5em;
-  font-weight: 600;
+
+.lead .headline {
+  font-size: 24px;
+  line-height: 1.35;
+  color: #fff;
+  -webkit-line-clamp: 2;
 }
-:deep(.summary-text) {
-  margin: 0.5em 0;
-  line-height: 1.7;
-  color: #444;
+
+.lead .news-card:hover .headline {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
-:deep(.news-content) {
-  white-space: pre-line;
+
+.lead .preview {
+  font-size: 15px;
+  color: #c7d0df;
+}
+
+.lead .ai-mark,
+.lead .more {
+  color: #8fb0ff;
+}
+
+.lead .time,
+.lead .source {
+  color: #9aa7bd;
+}
+
+.lead .chip {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.skeleton-card {
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    top: 64px;
+  }
+  .search {
+    flex-basis: auto;
+  }
+  .lead {
+    grid-column: auto;
+  }
+  .lead .headline {
+    font-size: 20px;
+  }
 }
 </style>
