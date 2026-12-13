@@ -1,6 +1,6 @@
 # TodayNews — AI 뉴스 요약·주가 예측 플랫폼
 
-연합뉴스 RSS 기사 수집, Perplexity 기반 뉴스 요약, 외부 API를 이용한 주가 예측, JWT 인증 자유게시판을 한 화면에 구성하고, 관리자 페이지와 Prometheus·Grafana 모니터링까지 갖춘 풀스택 프로젝트입니다.
+연합뉴스 RSS 기사 수집, Perplexity 기반 뉴스 요약, 외부 API를 이용한 주가 예측, JWT 인증 자유게시판을 한 화면에 구성하고, 관리자 페이지와 Prometheus·Grafana 모니터링까지 갖춘 풀스택 프로젝트입니다. 시연 규모를 넘어 부하를 걸어 병목을 찾고, 보안 점검으로 찾은 취약점을 고쳐 실제 공격 요청으로 검증했습니다.
 
 ![TodayNews 메인 화면](docs/screenshots/main.png)
 
@@ -10,19 +10,22 @@
 - RSS 기사 원문 수집 및 중복 기사 필터링
 - Perplexity API를 이용한 기사 요약과 관련 종목 정보 제공
 - 종목명 기반 주가 예측 결과 조회
-- JWT 인증 기반 회원가입과 로그인
+- HttpOnly 쿠키 JWT 로그인과 회원가입, 로그인 시도 제한(Redis 공유)
 - 게시글·댓글 작성, 조회, 삭제와 작성자 권한 확인
 - 관리자 페이지: 운영 지표, 회원 권한 관리, 게시글·뉴스 삭제, 뉴스 수집 실행
 - Prometheus·Grafana로 API 요청량, 응답 시간, 오류율, 서비스 지표, JVM 상태 모니터링
 - Grafana 지표로 병목을 찾아 개선하고 인덱스를 다듬음: 같은 부하에서 처리량 약 46배, 뉴스 목록 p95 1,092ms → 19ms
+- OWASP 기준 보안 점검: 작성자 위조 취약점 수정, 토큰 탈취·CSRF·무차별 대입 방어, 알려진 취약점 0건
 
 ## 아키텍처
 
 ```mermaid
 flowchart LR
     U[사용자] --> V[Vue 3]
-    V --> S[Spring Boot REST API]
+    V -->|/api · HttpOnly 쿠키| NX[Nginx]
+    NX --> S[Spring Boot REST API]
     S --> M[(MariaDB)]
+    S -.-> RD[(Redis<br/>로그인 실패 기록)]
     S --> R[연합뉴스 RSS]
     S --> P[Perplexity API]
     V --> H[Highbuff 주가 예측 API]
@@ -37,9 +40,10 @@ flowchart LR
 | Frontend | Vue 3, Vite, Vue Router, Pinia, Axios, CSS 디자인 토큰(Pretendard) |
 | Backend | Java 17, Spring Boot 3.5, Spring Security, Spring Data JPA |
 | Database | MariaDB |
-| Authentication | JWT(HttpOnly 쿠키), BCrypt |
+| Authentication | JWT(HttpOnly · SameSite 쿠키), BCrypt, Bean Validation |
 | External data | 연합뉴스 RSS, Perplexity API, Highbuff API |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana (Docker Compose) |
+| Infra (배포 예시) | Nginx(리버스 프록시·보안 헤더), Redis(로그인 제한 공유) |
 
 ## 주요 화면
 
@@ -191,6 +195,86 @@ Grafana 패널과 같은 PromQL을 Prometheus에서 바로 실행해 원본 값�
 | 전체 처리량 | 1,147.9 req/s | 1,892.6 req/s |
 
 처음과 비교하면 같은 사용자 20명으로 처리하는 요청이 초당 40.8건에서 1,892.6건으로 약 46배가 됐습니다. 원본 측정값은 `perf/result-after-index.txt`에 있습니다.
+
+## 보안 점검과 개선
+
+기능을 다 만든 뒤 외부 입력이 들어오는 지점(로그인, 글·댓글 API, 관리자 API, 화면, 의존성)마다 "어떻게 악용할 수 있을까"를 먼저 따져 보고 OWASP Top 10 기준으로 점검했습니다. 고친 뒤에는 실제 서버에 공격 요청을 보내 막히는지 확인했습니다.
+
+**찾은 문제**
+
+| 위험도 | 문제 | 악용하면 | 고친 방법 |
+|---|---|---|---|
+| 높음 | 글 작성 API가 로그인 없이 열려 있고, 작성자를 요청 본문의 `authorId`로 정함 | 로그인하지 않고 관리자 이름으로 글을 올림 | 작성·삭제는 로그인 필수, 작성자는 로그인 토큰에서 결정 |
+| 높음 | 로그인 비밀번호를 횟수 제한 없이 시도 가능 | 비밀번호 무차별 대입 | 같은 IP 15분 10회 실패 시 `429` |
+| 중간 | 로그인 토큰을 `localStorage`에 저장 | 화면에 XSS가 하나라도 생기면 토큰 탈취 | 토큰을 `HttpOnly` 쿠키로 옮김 |
+| 중간 | 입력 길이·형식 검사가 없고, 오류 응답에 내부 예외 문구가 그대로 나감 | 1글자 비밀번호, 아주 긴 글, 내부 구조 노출 | `@Valid` 검증과 공통 오류 처리(400·401·403·404만 짧게) |
+| 중간 | 배포 프론트 패키지에 알려진 취약점 9건(치명 1), 지원이 끝난 Spring Boot 3.2 | 공개된 취약점 그대로 노출 | 패키지 갱신, Vue CLI → Vite, Spring Boot 3.5 |
+| 낮음 | 다른 글 주소로 댓글 삭제 통과, 댓글 달린 글 삭제 시 500, 로그에 이메일 전체 기록, Grafana가 같은 네트워크에 열림 | 권한 확인 우회 여지, 개인정보 노출 | 소속 확인, 댓글 먼저 삭제, 이메일 가림, 127.0.0.1에만 열기 |
+
+**로그인 토큰을 쿠키로 옮기며 따진 것**
+
+토큰을 `localStorage`에서 `HttpOnly` 쿠키로 옮기면 스크립트가 토큰을 읽을 수 없어 XSS로 훔쳐 갈 수 없습니다. 대신 브라우저가 쿠키를 자동으로 실어 보내기 때문에, 다른 사이트가 사용자 몰래 요청을 보내는 CSRF를 새로 막아야 합니다.
+
+```mermaid
+sequenceDiagram
+    participant B as 브라우저
+    participant A as Spring Boot API
+    B->>A: POST /api/auth/login (X-Requested-With)
+    A-->>B: Set-Cookie: tn_auth=JWT · HttpOnly · SameSite=Lax · Path=/api
+    Note over B: 화면 코드는 토큰을 모르고<br/>사용자 이름·권한만 메모리에 둠
+    B->>A: POST /api/posts (쿠키 자동 첨부 + X-Requested-With)
+    A-->>B: 200 · 작성자 = 토큰의 사용자
+    Note over B,A: 다른 사이트의 폼 전송은 SameSite로 쿠키가 빠지고,<br/>헤더가 없어 403
+```
+
+- **CSRF는 두 겹으로 막았습니다.** `SameSite=Lax`라 다른 사이트에서 보낸 POST에는 쿠키가 실리지 않습니다. 또 상태를 바꾸는 요청에는 `X-Requested-With` 헤더를 요구합니다. 다른 사이트의 폼은 이 헤더를 붙일 수 없고, 스크립트로 붙이면 CORS 사전 요청에서 허용하지 않은 주소라 막힙니다.
+- **새로고침해도 로그인이 유지됩니다.** 화면은 처음 열릴 때 `/api/auth/me`로 쿠키가 아직 유효한지 서버에 묻습니다.
+- **부하 테스트 같은 스크립트는 `Authorization: Bearer` 헤더도 쓸 수 있습니다.** 브라우저가 자동으로 붙이지 않는 헤더라 CSRF 검사 대상에서 뺐습니다.
+
+**로그인 시도 제한을 설계하며 정한 것**
+
+| 결정 | 이유 |
+|---|---|
+| 계정이 아니라 IP 기준으로 셉니다 | 계정 기준이면 남의 계정 비밀번호를 일부러 틀려 그 사람을 잠글 수 있습니다. |
+| 로그인에 성공해도 실패 기록을 지우지 않습니다 | 지우면 공격자가 자기 계정으로 한 번씩 로그인해 횟수를 초기화할 수 있습니다. |
+| 서버 한 대면 메모리, 여러 대면 Redis | 메모리에 세면 서버 3대일 때 사실상 30번까지 시도할 수 있습니다. `LOGIN_LIMIT_STORE=redis`로 모든 서버가 같은 횟수를 봅니다. |
+| Redis 숫자 증가와 만료 설정을 Lua 스크립트 하나로 묶었습니다 | 둘 사이에 서버가 죽으면 만료 없는 기록이 남아 그 IP가 영원히 막힙니다. |
+| Redis가 멈추면 로그인을 막지 않습니다 | 보조 장치 장애로 서비스 전체 로그인이 멈추는 것보다 낫다고 봤습니다. 대신 헬스체크가 `DOWN`이 되고, 차단 횟수는 Grafana 로그인 지표(`result="blocked"`)로 봅니다. |
+| Nginx는 사용자가 보낸 `X-Forwarded-For`를 버리고 실제 접속 IP로 덮어씁니다 | 프록시 뒤에서는 모든 요청이 프록시 IP로 보이므로 이 헤더로 사용자를 구분합니다. 덧붙이는 방식이면 위조한 값이 남아 매번 다른 사람인 척할 수 있습니다. |
+
+```mermaid
+flowchart LR
+    U[사용자] -->|HTTPS| N[Nginx<br/>화면 · 보안 헤더 · /api 프록시]
+    N -->|X-Forwarded-For = 실제 IP| A1[API 서버 1]
+    N --> A2[API 서버 2]
+    A1 --> RD[(Redis<br/>login:fail:IP)]
+    A2 --> RD
+    A1 --> DB[(MariaDB)]
+    A2 --> DB
+```
+
+**검증**
+
+| 공격·상황 | 결과 |
+|---|---|
+| 로그인 없이, 또는 위조한 토큰으로 글쓰기 | `401` |
+| 로그인한 사용자가 본문에 `authorId: 1`(관리자)을 넣어 글쓰기 | 본인 이름으로 저장 |
+| 남의 글·댓글 삭제, 일반 회원의 관리자 API 호출 | `403` |
+| 쿠키로 인증된 상태에서 `X-Requested-With` 없이 글쓰기(CSRF 흉내) | `403` |
+| 허용하지 않은 사이트에서 보낸 CORS 사전 요청 | `403` |
+| 로그인 응답 본문, `localStorage`, `document.cookie`에서 토큰 찾기 | 모두 없음 |
+| 같은 IP에서 틀린 비밀번호 11번 | 10번까지 `401`, 이후 맞는 비밀번호도 `429` (`Retry-After`) |
+| 서버 A·B에 번갈아 5번씩 틀림(Redis 공유) | 11번째는 어느 서버로 가도 `429` |
+| Nginx를 거쳐 `X-Forwarded-For`를 매번 바꿔 위조하며 10번 틀림 | 공격자만 `429`, 다른 IP 사용자는 정상 로그인 |
+| 위 조건에서 프록시 헤더 설정을 끔 | 모두 `127.0.0.1` 한 명으로 세져 다른 사용자까지 `429` (설정이 필요한 이유) |
+| `npm audit` | 배포 패키지 9건(치명 1) → 0건, 개발 도구 포함 0건 |
+
+보안 수정 뒤에도 같은 부하 테스트에서 처리량은 초당 약 1,900건, 오류 0건으로 성능 변화는 없었습니다.
+
+**남은 과제**
+
+- 로그인 제한은 IP 단위라 여러 IP를 돌려 쓰는 공격은 IP마다 10번씩 시도할 수 있습니다. 실서비스라면 계정별 지연(실패가 쌓일수록 응답을 늦춤)이나 CAPTCHA를 더하는 것을 검토합니다.
+- 로그인 토큰은 1시간짜리 하나만 씁니다. 로그아웃해도 토큰 자체는 만료 전까지 유효하므로, 짧은 액세스 토큰과 서버에 저장하는 리프레시 토큰으로 나누면 즉시 무효화할 수 있습니다.
 
 ## UI/UX 설계
 
@@ -375,16 +459,12 @@ cd ../deploy && docker compose up -d        # http://localhost:8088
 
 ## 보안과 저장소 관리
 
-- DB 비밀번호, JWT 서명 키, 외부 API 키는 환경변수로 분리했습니다.
-- 메트릭 엔드포인트는 서비스 포트가 아닌 관리 포트에서만 열어 외부에 공개하지 않도록 했습니다.
-- 로그인 토큰은 `HttpOnly; SameSite=Lax` 쿠키에 담아 페이지 스크립트가 읽지 못하게 했습니다. 쿠키 인증의 CSRF는 SameSite와 함께, 상태를 바꾸는 요청에 `X-Requested-With` 헤더를 요구해 막습니다(다른 사이트의 폼은 이 헤더를 붙일 수 없고, 스크립트로 붙이면 CORS에서 막힙니다). 운영(HTTPS)에서는 `COOKIE_SECURE=true`(기본값)로 둡니다.
-- 같은 IP에서 15분 안에 로그인을 10번 실패하면 남은 시간 동안 `429`로 막습니다. 성공해도 실패 기록을 지우지 않아 자기 계정으로 기록을 초기화하는 우회를 막고, 계정 단위로는 잠그지 않아 남의 계정을 일부러 잠그는 공격도 막습니다. 기록은 기본적으로 서버 메모리에 두고, 서버를 여러 대 띄우면 `LOGIN_LIMIT_STORE=redis`로 모든 서버가 Redis의 같은 기록을 보게 합니다. Nginx 뒤에서는 `FORWARD_HEADERS_STRATEGY=native`로 실제 사용자 IP 기준으로 셉니다([배포 예시](#7-배포-예시-nginx--redis-선택) 참고). 차단 횟수는 Grafana의 로그인 지표(`result="blocked"`)로 볼 수 있습니다.
-- 글·댓글의 작성자는 요청 본문이 아니라 로그인 토큰에서 정합니다. 작성·삭제는 로그인한 사용자만, 삭제는 본인 것만 할 수 있습니다.
-- 회원가입·글·댓글 입력은 서버에서 형식과 길이를 검사하고(`@Valid`), 오류 응답에는 내부 예외 내용을 담지 않습니다.
-- API 응답에 `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` 헤더를 붙입니다. CORS는 설정한 프론트 주소만 허용합니다.
+보안 점검 과정과 검증 결과는 [보안 점검과 개선](#보안-점검과-개선)에 정리했습니다.
+
+- DB 비밀번호, JWT 서명 키, 외부 API 키는 환경변수로 분리했고 Git 기록에도 남아 있지 않습니다.
+- 메트릭 엔드포인트는 서비스 포트가 아닌 관리 포트에서만 열고, Nginx로도 열지 않습니다.
+- API 응답에는 `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`를, 화면에는 Nginx에서 CSP를 붙입니다. CORS는 설정한 프론트 주소만 허용합니다.
 - 로그에는 이메일 전체를 남기지 않습니다.
-- 프론트 빌드 도구를 지원이 끝나 가는 Vue CLI(webpack 4 계열)에서 Vite로 옮겨, `npm audit` 결과를 개발 도구까지 포함해 0건으로 맞췄습니다. 의존성 설치 스크립트는 `.npmrc`의 `ignore-scripts=true`로 실행하지 않습니다.
+- 의존성 설치 스크립트는 `.npmrc`의 `ignore-scripts=true`로 실행하지 않습니다.
 - `.env`, 빌드 결과, 의존성 폴더, IDE 설정은 Git에서 제외합니다.
 - 포트폴리오 화면에는 시연용 데이터만 사용했습니다.
-
-
