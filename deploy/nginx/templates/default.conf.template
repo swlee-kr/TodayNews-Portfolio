@@ -1,0 +1,57 @@
+# TodayNews 배포용 Nginx: 빌드한 프론트(frontend/dist)를 내려주고 /api는 백엔드로 넘긴다.
+# 브라우저 입장에서 화면과 API가 같은 주소라 로그인 쿠키(SameSite=Lax, path=/api)가 그대로 실린다.
+# ${BACKEND_UPSTREAM}은 컨테이너 시작 시 환경변수로 채워진다(nginx 공식 이미지의 templates 기능).
+
+server {
+    listen 80;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    # 화면용 보안 헤더는 location / 에 둔다(nginx는 location에 add_header가 있으면 server 단계 헤더를 물려받지 않는다).
+    # API 응답의 보안 헤더는 백엔드(Spring Security)가 붙인다.
+
+    # 파일명에 해시가 붙은 빌드 결과물은 오래 캐시
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Vue Router(history 모드): 없는 경로는 index.html로
+    location / {
+        add_header Cache-Control "no-cache" always;
+        # 외부에서 불러오는 것은 폰트 CSS(jsDelivr)와 주가 예측 API뿐이다
+        # HTTPS를 붙이면 추가: add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https:; connect-src 'self' https://openai.highbuff.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # 이 Nginx가 사용자를 직접 받는 첫 프록시이므로, 사용자가 보낸 X-Forwarded-For는 버리고
+        # 실제 접속 IP 하나로 덮어쓴다. 덧붙이면(proxy_add_x_forwarded_for) 위조한 IP가 남을 수 있다.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+        client_max_body_size 1m;
+    }
+
+    # 메트릭·헬스체크는 백엔드의 별도 관리 포트에만 있고 여기로는 열지 않는다
+    location /actuator/ {
+        return 404;
+    }
+}

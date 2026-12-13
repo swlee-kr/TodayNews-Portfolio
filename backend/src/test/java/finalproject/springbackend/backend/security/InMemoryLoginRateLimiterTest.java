@@ -9,7 +9,7 @@ import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class LoginRateLimiterTest {
+class InMemoryLoginRateLimiterTest {
 
     /** 테스트에서 시간을 직접 움직이는 시계 */
     static class MutableClock extends Clock {
@@ -23,7 +23,7 @@ class LoginRateLimiterTest {
     @Test
     void blocksAfterMaxFailuresAndReleasesAfterWindow() {
         MutableClock clock = new MutableClock();
-        LoginRateLimiter limiter = new LoginRateLimiter(3, Duration.ofMinutes(15), clock);
+        InMemoryLoginRateLimiter limiter = new InMemoryLoginRateLimiter(3, Duration.ofMinutes(15), clock);
 
         for (int i = 0; i < 3; i++) {
             assertTrue(limiter.retryAfter("1.2.3.4").isZero());
@@ -42,7 +42,7 @@ class LoginRateLimiterTest {
     @Test
     void evictsExpiredEntries() {
         MutableClock clock = new MutableClock();
-        LoginRateLimiter limiter = new LoginRateLimiter(3, Duration.ofMinutes(15), clock);
+        InMemoryLoginRateLimiter limiter = new InMemoryLoginRateLimiter(3, Duration.ofMinutes(15), clock);
         limiter.recordFailure("1.2.3.4");
         clock.advance(Duration.ofMinutes(16));
         limiter.evictExpired();

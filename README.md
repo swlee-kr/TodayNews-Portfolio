@@ -245,6 +245,7 @@ TodayNews/
 │       ├── monitoring/       # 서비스 지표(Micrometer)
 │       └── security/         # JWT 쿠키·필터, CSRF 검사, 로그인 시도 제한, 권한 규칙
 ├── monitoring/               # Prometheus·Grafana Docker Compose, 대시보드
+├── deploy/                   # 배포 예시: Nginx(화면+API 프록시), Redis(로그인 제한 공유)
 ├── perf/                     # 부하 테스트 데이터·스크립트·측정 결과
 └── docs/screenshots/         # 포트폴리오 원본 화면
 ```
@@ -307,6 +308,38 @@ docker compose up -d
 
 Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 때 변경), Prometheus는 `http://localhost:9090`입니다. 두 포트는 기본적으로 이 컴퓨터(127.0.0.1)에서만 열립니다. 관리 포트를 바꿨다면 `monitoring/prometheus/prometheus.yml`의 대상 주소도 함께 바꿉니다. 로컬 시연에서 로그인 없이 대시보드를 보려면 `GRAFANA_ANONYMOUS=true docker compose up -d`로 읽기 전용 접근을 켭니다.
 
+### 7. 배포 예시: Nginx + Redis (선택)
+
+`deploy/`에는 운영 구성을 흉내 낸 예시가 있습니다. Nginx가 빌드한 화면을 내려주고 `/api`를 백엔드로 넘기며, Redis가 로그인 실패 기록을 서버 여러 대가 함께 보도록 저장합니다.
+
+```bash
+cd frontend && npm run build
+cd ../deploy && docker compose up -d        # http://localhost:8088
+```
+
+백엔드는 다음 환경변수를 더해 실행합니다.
+
+| 환경변수 | 값 | 이유 |
+|---|---|---|
+| `FORWARD_HEADERS_STRATEGY` | `native` | Nginx가 넘긴 `X-Forwarded-For`로 실제 사용자 IP를 판단합니다. 없으면 모든 요청이 프록시 IP 하나로 보여, 한 사람이 10번 틀리면 모두가 막힙니다. |
+| `SERVER_ADDRESS` | `127.0.0.1` 등 내부 주소 | 백엔드 포트에 직접 접속할 수 있으면 `X-Forwarded-For`를 위조해 제한을 피할 수 있으므로 Nginx만 접속하게 합니다. |
+| `LOGIN_LIMIT_STORE` | `redis` | 서버가 여러 대여도 같은 실패 횟수를 봅니다. |
+| `SPRING_DATA_REDIS_HOST` | Redis 주소 | 기본 `localhost` |
+| `REDIS_HEALTH_ENABLED` | `true` | Redis 연결 상태를 헬스체크에 포함합니다. |
+
+- Nginx는 사용자가 직접 접속하는 첫 프록시라서, 사용자가 보낸 `X-Forwarded-For`를 버리고 실제 접속 IP로 덮어씁니다(`$remote_addr`). 덧붙이는 방식(`$proxy_add_x_forwarded_for`)은 위조한 값이 남을 수 있습니다.
+- Tomcat은 사설망·localhost 주소에서 온 `X-Forwarded-For`만 믿습니다. Nginx가 공인 IP에 있으면 `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES`에 그 주소(정규식)를 지정합니다.
+- Redis 키는 `login:fail:<IP>`이고 첫 실패부터 15분 뒤 저절로 사라집니다. 숫자 증가와 만료 설정은 Lua 스크립트 하나로 묶었습니다. Redis가 멈추면 로그인을 막지 않고 통과시키며(가용성 우선), 헬스체크가 `DOWN`이 되어 알 수 있습니다.
+- Nginx는 화면에 CSP·`X-Frame-Options` 같은 보안 헤더를 붙이고, `/actuator`는 열지 않습니다. HTTPS를 붙이면 설정 파일의 HSTS 줄을 켜고 백엔드 `COOKIE_SECURE`를 기본값(`true`)으로 둡니다.
+
+검증 결과(로컬 Docker):
+
+| 상황 | 결과 |
+|---|---|
+| 서버 A·B에 번갈아 5번씩 틀림 (Redis 공유) | 11번째 요청은 A·B 어디로 가도 `429` |
+| Nginx 경유, 사용자 A가 `X-Forwarded-For`를 매번 바꿔 위조하며 10번 틀림 | A는 `429`, 다른 IP의 사용자 B는 정상 로그인(`200`) |
+| 같은 조건에서 `FORWARD_HEADERS_STRATEGY`를 켜지 않음 | 모든 요청이 `127.0.0.1`로 세어져 사용자 B까지 `429` |
+
 ## API
 
 | Method | Endpoint | 기능 |
@@ -345,7 +378,7 @@ Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 
 - DB 비밀번호, JWT 서명 키, 외부 API 키는 환경변수로 분리했습니다.
 - 메트릭 엔드포인트는 서비스 포트가 아닌 관리 포트에서만 열어 외부에 공개하지 않도록 했습니다.
 - 로그인 토큰은 `HttpOnly; SameSite=Lax` 쿠키에 담아 페이지 스크립트가 읽지 못하게 했습니다. 쿠키 인증의 CSRF는 SameSite와 함께, 상태를 바꾸는 요청에 `X-Requested-With` 헤더를 요구해 막습니다(다른 사이트의 폼은 이 헤더를 붙일 수 없고, 스크립트로 붙이면 CORS에서 막힙니다). 운영(HTTPS)에서는 `COOKIE_SECURE=true`(기본값)로 둡니다.
-- 같은 IP에서 15분 안에 로그인을 10번 실패하면 남은 시간 동안 `429`로 막습니다. 성공해도 실패 기록을 지우지 않아 자기 계정으로 기록을 초기화하는 우회를 막고, 계정 단위로는 잠그지 않아 남의 계정을 일부러 잠그는 공격도 막습니다. 기록은 서버 메모리에 있으므로 서버를 여러 대 띄우면 Redis 같은 공용 저장소로 옮겨야 합니다. 차단 횟수는 Grafana의 로그인 지표(`result="blocked"`)로 볼 수 있습니다.
+- 같은 IP에서 15분 안에 로그인을 10번 실패하면 남은 시간 동안 `429`로 막습니다. 성공해도 실패 기록을 지우지 않아 자기 계정으로 기록을 초기화하는 우회를 막고, 계정 단위로는 잠그지 않아 남의 계정을 일부러 잠그는 공격도 막습니다. 기록은 기본적으로 서버 메모리에 두고, 서버를 여러 대 띄우면 `LOGIN_LIMIT_STORE=redis`로 모든 서버가 Redis의 같은 기록을 보게 합니다. Nginx 뒤에서는 `FORWARD_HEADERS_STRATEGY=native`로 실제 사용자 IP 기준으로 셉니다([배포 예시](#7-배포-예시-nginx--redis-선택) 참고). 차단 횟수는 Grafana의 로그인 지표(`result="blocked"`)로 볼 수 있습니다.
 - 글·댓글의 작성자는 요청 본문이 아니라 로그인 토큰에서 정합니다. 작성·삭제는 로그인한 사용자만, 삭제는 본인 것만 할 수 있습니다.
 - 회원가입·글·댓글 입력은 서버에서 형식과 길이를 검사하고(`@Valid`), 오류 응답에는 내부 예외 내용을 담지 않습니다.
 - API 응답에 `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` 헤더를 붙입니다. CORS는 설정한 프론트 주소만 허용합니다.
