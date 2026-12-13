@@ -16,7 +16,8 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Authorization: Bearer 토큰을 읽어 SecurityContext에 사용자와 ROLE_ 권한을 넣는다.
+ * 로그인 토큰을 읽어 SecurityContext에 사용자와 ROLE_ 권한을 넣는다.
+ * 브라우저는 HttpOnly 쿠키(tn_auth)로, 스크립트·부하 테스트 같은 API 클라이언트는 Authorization: Bearer 헤더로 보낸다.
  * 토큰이 없거나 잘못돼도 요청을 막지 않고 익명으로 넘긴다(공개 API는 그대로 동작).
  * 권한 판단은 SecurityConfig의 경로 규칙이 맡는다.
  */
@@ -31,9 +32,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
-        if (header != null && header.startsWith("Bearer ")
-                && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String token = header.substring(7);
+        String token = header != null && header.startsWith("Bearer ") ? header.substring(7) : AuthCookie.read(request);
+        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             if (jwtUtil.validateToken(token)) {
                 userRepository.findByEmail(jwtUtil.getEmailFromToken(token)).ifPresent(user -> {
                     var auth = new UsernamePasswordAuthenticationToken(

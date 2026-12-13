@@ -32,6 +32,10 @@ public class JwtUtil {
                 .compact();
     }
 
+    public java.time.Duration validity() {
+        return java.time.Duration.ofMillis(TOKEN_VALIDITY);
+    }
+
     // 토큰 유효성 검사
     public boolean validateToken(String token) {
         try {

@@ -11,7 +11,9 @@ import os
 B = os.environ.get("API_BASE", "http://localhost:8020/api")
 DUR = float(sys.argv[1]) if len(sys.argv) > 1 else 30
 CONC = int(sys.argv[2]) if len(sys.argv) > 2 else 20
-tok = json.load(urllib.request.urlopen(urllib.request.Request(B + "/auth/login", data=json.dumps({"email": "admin@todaynews.example", "password": "Demo1234!"}).encode(), headers={"Content-Type": "application/json"})))["token"]
+# 로그인 토큰은 HttpOnly 쿠키(tn_auth)로 내려온다. 스크립트는 그 값을 Bearer 헤더로 보낸다.
+_res = urllib.request.urlopen(urllib.request.Request(B + "/auth/login", data=json.dumps({"email": "admin@todaynews.example", "password": "Demo1234!"}).encode(), headers={"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"}))
+tok = next(c.split(";")[0].split("=", 1)[1] for c in _res.headers.get_all("Set-Cookie") if c.startswith("tn_auth="))
 lat = {}; errs = {}; lock = threading.Lock(); bytes_ = {}
 def get(name, path, auth=False):
     h = {"Authorization": "Bearer " + tok} if auth else {}

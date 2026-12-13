@@ -45,11 +45,9 @@
 </template>
 
 <script>
-import axios from "axios";
+import { http, errorMessage } from "@/utils/http";
 import { useAuthStore } from "@/stores/auth";
 import AuthLayout from "@/components/AuthLayout.vue";
-
-const API_BASE_URL = process.env.VUE_APP_API_BASE_URL || "/api";
 
 export default {
   name: "LoginView",
@@ -76,20 +74,16 @@ export default {
       this.error = "";
       this.submitting = true;
       try {
-        const response = await axios.post(
-          `${API_BASE_URL}/auth/login`,
-          { email: this.email, password: this.password },
-          { headers: { "Content-Type": "application/json" } }
-        );
-        if (response.data.token) {
-          const authStore = useAuthStore();
-          authStore.login(response.data);
-          this.$router.push("/");
-        }
+        const { data } = await http.post("/auth/login", {
+          email: this.email,
+          password: this.password,
+        });
+        useAuthStore().setUser(data.user);
+        this.$router.push("/");
       } catch (error) {
-        this.error =
-          error.response?.data?.message ||
-          "로그인에 실패했어요. 이메일과 비밀번호를 확인해주세요.";
+        this.error = errorMessage(error, "로그인에 실패했어요. 이메일과 비밀번호를 확인해주세요.");
+        // 401은 "다시 로그인" 안내가 아니라 서버가 준 문구(이메일·비밀번호 오류)를 보여준다
+        if (error.response?.data?.message) this.error = error.response.data.message;
       } finally {
         this.submitting = false;
       }

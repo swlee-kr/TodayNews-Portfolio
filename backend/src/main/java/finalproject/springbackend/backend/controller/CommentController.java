@@ -4,12 +4,13 @@ import finalproject.springbackend.backend.dto.CommentRequest;
 import finalproject.springbackend.backend.dto.CommentResponse;
 import finalproject.springbackend.backend.entity.Comment;
 import finalproject.springbackend.backend.monitoring.AppMetrics;
-import finalproject.springbackend.backend.security.JwtUtil;
+import jakarta.validation.Valid;
 import finalproject.springbackend.backend.service.CommentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
 
 @RestController
@@ -17,18 +18,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CommentController {
     private final CommentService commentService;
-    private final JwtUtil jwtUtil;
     private final AppMetrics metrics;
 
 
     @PostMapping
     public ResponseEntity<CommentResponse> createComment(
             @PathVariable Long postId,
-            @RequestBody CommentRequest request,
-            @RequestHeader("Authorization") String token
+            @Valid @RequestBody CommentRequest request,
+            Principal principal
     ) {
-        String email = jwtUtil.getEmailFromToken(token.replace("Bearer ", ""));
-        Comment comment = commentService.createComment(postId, request.getContent(), email);
+        Comment comment = commentService.createComment(postId, request.getContent(), principal.getName());
         metrics.commentCreated();
         CommentResponse response = new CommentResponse(
                 comment.getId(),
@@ -57,10 +56,9 @@ public class CommentController {
     public ResponseEntity<?> deleteComment(
             @PathVariable Long postId,
             @PathVariable Long commentId,
-            @RequestHeader("Authorization") String token
+            Principal principal
     ) {
-        String email = jwtUtil.getEmailFromToken(token.replace("Bearer ", ""));
-        commentService.deleteCommentByIdAndAuthor(commentId, email);
+        commentService.deleteCommentByIdAndAuthor(postId, commentId, principal.getName());
         return ResponseEntity.ok().build();
     }
 }

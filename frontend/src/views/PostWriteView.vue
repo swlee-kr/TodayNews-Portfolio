@@ -64,10 +64,9 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useRouter, onBeforeRouteLeave } from "vue-router";
-import { useAuthStore } from "@/stores/auth";
+import { http, errorMessage } from "@/utils/http";
 import AppIcon from "@/components/AppIcon.vue";
 
-const authStore = useAuthStore();
 const title = ref("");
 const content = ref("");
 const error = ref("");
@@ -96,30 +95,19 @@ const router = useRouter();
 async function submitPost() {
   error.value = "";
   titleError.value = title.value.trim() ? "" : "제목을 입력해주세요.";
-  contentError.value = content.value.trim() ? "" : "내용을 입력해주세요.";
+  contentError.value = !content.value.trim() ? "내용을 입력해주세요."
+    : content.value.length > 10000 ? "내용은 10,000자 이하로 입력해주세요." : "";
   if (titleError.value || contentError.value) {
     document.getElementById(titleError.value ? "post-title" : "post-content")?.focus();
     return;
   }
   submitting.value = true;
   try {
-    const response = await fetch("/api/posts", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authStore.token}`,
-      },
-      body: JSON.stringify({
-        title: title.value,
-        content: content.value,
-        authorId: authStore.user?.id,
-      }),
-    });
-    if (!response.ok) throw new Error("글 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
+    await http.post("/posts", { title: title.value, content: content.value });
     saved = true;
     router.push("/board");
   } catch (e) {
-    error.value = e.message;
+    error.value = errorMessage(e, "글 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
   } finally {
     submitting.value = false;
   }

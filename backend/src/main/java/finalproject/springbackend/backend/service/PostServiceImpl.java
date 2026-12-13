@@ -16,6 +16,7 @@ public class PostServiceImpl implements PostService {
 
     private final PostRepository postRepository;
     private final UserRepository userRepository;
+    private final finalproject.springbackend.backend.repository.CommentRepository commentRepository;
 
     @Override
     public List<Post> getAllPosts() {
@@ -38,10 +39,12 @@ public class PostServiceImpl implements PostService {
     @Transactional
     public void deletePostByIdAndAuthor(Long postId, String email) {
         Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new RuntimeException("게시글이 존재하지 않습니다."));
+                .orElseThrow(() -> new java.util.NoSuchElementException("게시글이 존재하지 않습니다."));
         if (!post.getAuthor().getEmail().equals(email)) {
             throw new AccessDeniedException("본인 글만 삭제할 수 있습니다.");
         }
+        // 댓글이 외래키로 글을 참조하므로 먼저 지운다
+        commentRepository.deleteByPostId(postId);
         postRepository.delete(post);
     }
 }

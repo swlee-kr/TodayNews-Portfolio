@@ -52,40 +52,24 @@ const routes = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(process.env.BASE_URL),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to) => {
   const authStore = useAuthStore();
-  const token = localStorage.getItem("token");
+  // 새로고침 직후에는 로그인 쿠키가 살아 있는지 서버에 먼저 확인한다
+  await authStore.restore();
 
-  // 토큰이 있지만 스토어에 없으면 초기화
-  if (token && !authStore.token) {
-    authStore.init();
-  }
-
-  // 인증이 필요한 페이지에 접근할 때
-  if (to.meta.requiresAuth) {
-    if (!authStore.isLoggedIn) {
-      next("/login");
-      return;
-    }
-  }
+  if (to.meta.requiresAuth && !authStore.isLoggedIn) return "/login";
 
   // 관리자 페이지는 ADMIN만 (실제 차단은 서버의 /api/admin 권한 검사가 맡는다)
-  if (to.meta.requiresAdmin && authStore.user?.role !== "ADMIN") {
-    next("/");
-    return;
-  }
+  if (to.meta.requiresAdmin && !authStore.isAdmin) return "/";
 
-  // 로그인된 상태에서 로그인 페이지 접근 시
-  if ((to.name === "login" || to.name === "register") && authStore.isLoggedIn) {
-    next("/");
-    return;
-  }
+  // 로그인된 상태에서 로그인·가입 페이지에 오면 홈으로
+  if ((to.name === "login" || to.name === "register") && authStore.isLoggedIn) return "/";
 
-  next();
+  return true;
 });
 
 export default router;

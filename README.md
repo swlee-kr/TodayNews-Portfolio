@@ -34,10 +34,10 @@ flowchart LR
 
 | 영역 | 기술 |
 |---|---|
-| Frontend | Vue 3, Vue Router, Pinia, Axios, CSS 디자인 토큰(Pretendard) |
-| Backend | Java 17, Spring Boot 3.2, Spring Security, Spring Data JPA |
+| Frontend | Vue 3, Vite, Vue Router, Pinia, Axios, CSS 디자인 토큰(Pretendard) |
+| Backend | Java 17, Spring Boot 3.5, Spring Security, Spring Data JPA |
 | Database | MariaDB |
-| Authentication | JWT, BCrypt |
+| Authentication | JWT(HttpOnly 쿠키), BCrypt |
 | External data | 연합뉴스 RSS, Perplexity API, Highbuff API |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana (Docker Compose) |
 
@@ -49,7 +49,7 @@ flowchart LR
 |---|---|
 | <img src="docs/screenshots/login.png" width="360" alt="로그인 화면"> | <img src="docs/screenshots/register.png" width="360" alt="회원가입 화면"> |
 
-이름과 이메일 중복을 확인하고 비밀번호는 BCrypt로 해시한 뒤 저장합니다. 로그인 성공 시 서버가 JWT를 발급하고 프론트엔드는 인증이 필요한 요청의 `Authorization` 헤더에 토큰을 전달합니다.
+이름과 이메일 중복을 확인하고 비밀번호는 BCrypt로 해시한 뒤 저장합니다. 로그인 성공 시 서버가 JWT를 HttpOnly 쿠키로 내려보내고, 브라우저가 이후 API 요청에 자동으로 실어 보냅니다. 페이지의 스크립트는 토큰을 읽을 수 없어 XSS가 생겨도 토큰을 훔쳐 갈 수 없습니다. 같은 IP에서 15분에 10번 로그인에 실패하면 잠시 로그인을 막습니다.
 
 ### AI 주가 예측
 
@@ -73,7 +73,7 @@ flowchart LR
 
 ![게시글 작성](docs/screenshots/post-write.png)
 
-게시글과 댓글의 생성·조회·삭제를 지원합니다. 목록에서는 제목·내용·작성자 검색, 최신순/오래된순 정렬, 페이지 이동을 제공하고 검색 조건은 URL에 남겨 새로고침해도 유지됩니다. 옆에는 오늘의 헤드라인을 띄워 게시판에서도 AI 요약을 바로 열어볼 수 있습니다. 삭제 요청에서는 JWT의 이메일과 작성자 정보를 비교해 본인이 작성한 데이터만 삭제하도록 제한합니다.
+게시글과 댓글의 생성·조회·삭제를 지원합니다. 목록에서는 제목·내용·작성자 검색, 최신순/오래된순 정렬, 페이지 이동을 제공하고 검색 조건은 URL에 남겨 새로고침해도 유지됩니다. 옆에는 오늘의 헤드라인을 띄워 게시판에서도 AI 요약을 바로 열어볼 수 있습니다. 삭제 요청에서는 로그인 토큰의 이메일과 작성자 정보를 비교해 본인이 작성한 데이터만 삭제하도록 제한합니다.
 
 ![게시글 상세 및 댓글](docs/screenshots/post-detail.png)
 
@@ -226,13 +226,13 @@ Grafana 패널과 같은 PromQL을 Prometheus에서 바로 실행해 원본 값�
 
 ```text
 TodayNews/
-├── frontend/                 # Vue 3 사용자 화면
+├── frontend/                 # Vue 3 + Vite 사용자 화면
 │   └── src/
 │       ├── assets/index.css  # 디자인 토큰과 공통 스타일
 │       ├── components/       # 헤더, 뉴스 목록·상세, 주가 예측, 아이콘
 │       ├── views/            # 인증·게시판·관리자 화면
 │       ├── stores/           # Pinia 인증·UI 상태
-│       ├── utils/            # 요약 파싱, 날짜 포맷, 포커스 트랩
+│       ├── utils/            # API 클라이언트(쿠키 인증), 요약 파싱, 날짜 포맷, 포커스 트랩
 │       └── router/           # 화면 경로와 인증 가드
 ├── backend/                  # Spring Boot REST API
 │   └── src/main/java/finalproject/springbackend/backend/
@@ -243,7 +243,7 @@ TodayNews/
 │       ├── dto/
 │       ├── admin/            # 관리자 API, 첫 관리자 지정
 │       ├── monitoring/       # 서비스 지표(Micrometer)
-│       └── security/         # JWT 필터, 권한 규칙
+│       └── security/         # JWT 쿠키·필터, CSRF 검사, 로그인 시도 제한, 권한 규칙
 ├── monitoring/               # Prometheus·Grafana Docker Compose, 대시보드
 ├── perf/                     # 부하 테스트 데이터·스크립트·측정 결과
 └── docs/screenshots/         # 포트폴리오 원본 화면
@@ -271,6 +271,7 @@ CREATE DATABASE cardnews_db
 cd backend
 export DB_PASSWORD='your-db-password'
 export JWT_SECRET='your-base64-encoded-secret'
+export COOKIE_SECURE=false   # 로컬 http 개발용. HTTPS 운영에서는 지정하지 않는다
 export PERPLEXITY_API_KEY='your-api-key'
 ./gradlew bootRun
 ```
@@ -281,10 +282,10 @@ export PERPLEXITY_API_KEY='your-api-key'
 cd frontend
 cp .env.example .env
 npm install
-npm run serve
+npm run dev
 ```
 
-기본 주소는 프론트엔드 `http://localhost:8080`, 백엔드 `http://localhost:8000`입니다. 프론트엔드를 다른 주소에서 띄우면 백엔드에 `CORS_ALLOWED_ORIGINS`(쉼표 구분)를 지정합니다.
+Node.js 20 이상이 필요합니다. 기본 주소는 프론트엔드 `http://localhost:8080`, 백엔드 `http://localhost:8000`입니다. 개발 서버는 `/api` 요청을 `API_PROXY_TARGET`의 백엔드로 넘기므로 브라우저 입장에서는 같은 주소라 로그인 쿠키가 그대로 실립니다. 로컬 http에서 실행할 때는 백엔드에 `COOKIE_SECURE=false`를 지정합니다. 프론트엔드를 다른 주소에서 띄우면 백엔드에 `CORS_ALLOWED_ORIGINS`(쉼표 구분)를 지정합니다.
 
 ### 5. 관리자 계정
 
@@ -304,23 +305,24 @@ cd monitoring
 docker compose up -d
 ```
 
-Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 때 변경), Prometheus는 `http://localhost:9090`입니다. 관리 포트를 바꿨다면 `monitoring/prometheus/prometheus.yml`의 대상 주소도 함께 바꿉니다. 로컬 시연에서 로그인 없이 대시보드를 보려면 `GRAFANA_ANONYMOUS=true docker compose up -d`로 읽기 전용 접근을 켭니다.
+Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 때 변경), Prometheus는 `http://localhost:9090`입니다. 두 포트는 기본적으로 이 컴퓨터(127.0.0.1)에서만 열립니다. 관리 포트를 바꿨다면 `monitoring/prometheus/prometheus.yml`의 대상 주소도 함께 바꿉니다. 로컬 시연에서 로그인 없이 대시보드를 보려면 `GRAFANA_ANONYMOUS=true docker compose up -d`로 읽기 전용 접근을 켭니다.
 
 ## API
 
 | Method | Endpoint | 기능 |
 |---|---|---|
 | `POST` | `/api/auth/register` | 회원가입 |
-| `POST` | `/api/auth/login` | 로그인과 JWT 발급 |
+| `POST` | `/api/auth/login` | 로그인. JWT를 HttpOnly 쿠키로 발급 (실패가 많으면 429) |
+| `POST` | `/api/auth/logout` | 로그아웃 (쿠키 삭제) |
 | `GET` | `/api/auth/me` | 로그인 사용자 조회 |
 | `GET` | `/api/news?category=&q=&page=&size=` | 카드뉴스 목록 (최신순, 페이지 단위) |
 | `GET` | `/api/news/counts` | 분류별 뉴스 수 |
 | `GET` | `/api/posts?q=&sort=new\|old&page=&size=` | 게시글 목록 (검색·정렬·페이지) |
-| `POST` | `/api/posts` | 게시글 작성 |
+| `POST` | `/api/posts` | 게시글 작성 (로그인 필요, 작성자는 토큰으로 결정) |
 | `GET` | `/api/posts/{id}` | 게시글 상세 조회 |
 | `DELETE` | `/api/posts/{id}` | 작성자 게시글 삭제 |
 | `GET` | `/api/posts/{id}/comments` | 댓글 조회 |
-| `POST` | `/api/posts/{id}/comments` | 댓글 작성 |
+| `POST` | `/api/posts/{id}/comments` | 댓글 작성 (로그인 필요) |
 | `DELETE` | `/api/posts/{id}/comments/{commentId}` | 작성자 댓글 삭제 |
 
 관리자 API (`ADMIN` 권한 필요)
@@ -342,6 +344,13 @@ Grafana는 `http://localhost:3000`(기본 계정 `admin`/`admin`, 첫 로그인 
 
 - DB 비밀번호, JWT 서명 키, 외부 API 키는 환경변수로 분리했습니다.
 - 메트릭 엔드포인트는 서비스 포트가 아닌 관리 포트에서만 열어 외부에 공개하지 않도록 했습니다.
+- 로그인 토큰은 `HttpOnly; SameSite=Lax` 쿠키에 담아 페이지 스크립트가 읽지 못하게 했습니다. 쿠키 인증의 CSRF는 SameSite와 함께, 상태를 바꾸는 요청에 `X-Requested-With` 헤더를 요구해 막습니다(다른 사이트의 폼은 이 헤더를 붙일 수 없고, 스크립트로 붙이면 CORS에서 막힙니다). 운영(HTTPS)에서는 `COOKIE_SECURE=true`(기본값)로 둡니다.
+- 같은 IP에서 15분 안에 로그인을 10번 실패하면 남은 시간 동안 `429`로 막습니다. 성공해도 실패 기록을 지우지 않아 자기 계정으로 기록을 초기화하는 우회를 막고, 계정 단위로는 잠그지 않아 남의 계정을 일부러 잠그는 공격도 막습니다. 기록은 서버 메모리에 있으므로 서버를 여러 대 띄우면 Redis 같은 공용 저장소로 옮겨야 합니다. 차단 횟수는 Grafana의 로그인 지표(`result="blocked"`)로 볼 수 있습니다.
+- 글·댓글의 작성자는 요청 본문이 아니라 로그인 토큰에서 정합니다. 작성·삭제는 로그인한 사용자만, 삭제는 본인 것만 할 수 있습니다.
+- 회원가입·글·댓글 입력은 서버에서 형식과 길이를 검사하고(`@Valid`), 오류 응답에는 내부 예외 내용을 담지 않습니다.
+- API 응답에 `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` 헤더를 붙입니다. CORS는 설정한 프론트 주소만 허용합니다.
+- 로그에는 이메일 전체를 남기지 않습니다.
+- 프론트 빌드 도구를 지원이 끝나 가는 Vue CLI(webpack 4 계열)에서 Vite로 옮겨, `npm audit` 결과를 개발 도구까지 포함해 0건으로 맞췄습니다. 의존성 설치 스크립트는 `.npmrc`의 `ignore-scripts=true`로 실행하지 않습니다.
 - `.env`, 빌드 결과, 의존성 폴더, IDE 설정은 Git에서 제외합니다.
 - 포트폴리오 화면에는 시연용 데이터만 사용했습니다.
 

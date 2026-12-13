@@ -23,9 +23,9 @@ public class CommentService {
     @Transactional
     public Comment createComment(Long postId, String content, String userEmail) {
         Post post = postRepo.findById(postId)
-                .orElseThrow(() -> new RuntimeException("Post not found"));
+                .orElseThrow(() -> new java.util.NoSuchElementException("게시글이 존재하지 않습니다."));
         User author = userRepo.findByEmail(userEmail)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new AccessDeniedException("로그인이 필요합니다."));
 
         return commentRepo.save(Comment.builder()
                 .content(content)
@@ -35,9 +35,10 @@ public class CommentService {
     }
 
     @Transactional
-    public void deleteCommentByIdAndAuthor(Long commentId, String email) {
+    public void deleteCommentByIdAndAuthor(Long postId, Long commentId, String email) {
         Comment comment = commentRepo.findById(commentId)
-                .orElseThrow(() -> new RuntimeException("댓글이 존재하지 않습니다."));
+                .filter(c -> c.getPost().getId().equals(postId))
+                .orElseThrow(() -> new java.util.NoSuchElementException("댓글이 존재하지 않습니다."));
         if (!comment.getAuthor().getEmail().equals(email)) {
             throw new AccessDeniedException("본인 댓글만 삭제할 수 있습니다.");
         }

@@ -98,6 +98,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { http, errorMessage } from "@/utils/http";
 import AppIcon from "@/components/AppIcon.vue";
 
 const authStore = useAuthStore();
@@ -118,10 +119,8 @@ function isMine(name) {
 
 async function loadComments() {
   try {
-    const res = await fetch(`/api/posts/${route.params.id}/comments`);
-    if (res.ok) {
-      comments.value = await res.json();
-    }
+    const { data } = await http.get(`/posts/${route.params.id}/comments`);
+    comments.value = data;
   } catch (error) {
     console.error("댓글 불러오기 실패:", error);
   }
@@ -129,48 +128,33 @@ async function loadComments() {
 
 async function deletePost(postId) {
   if (!confirm("정말 이 글을 삭제하시겠습니까?")) return;
-  const res = await fetch(`/api/posts/${postId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authStore.token}` },
-  });
-  if (res.ok) {
+  try {
+    await http.delete(`/posts/${postId}`);
     router.push("/board");
-  } else {
-    alert("삭제에 실패했습니다.");
+  } catch (error) {
+    alert(errorMessage(error, "삭제에 실패했습니다."));
   }
 }
 
 async function submitComment() {
   if (!newComment.value.trim()) return;
   try {
-    const response = await fetch(`/api/posts/${route.params.id}/comments`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authStore.token}`,
-      },
-      body: JSON.stringify({
-        content: newComment.value,
-        authorId: authStore.user?.id,
-      }),
-    });
-    if (response.ok) {
-      newComment.value = "";
-      await loadComments();
-    }
+    await http.post(`/posts/${route.params.id}/comments`, { content: newComment.value });
+    newComment.value = "";
+    await loadComments();
   } catch (error) {
-    alert("댓글 작성에 실패했습니다.");
+    alert(errorMessage(error, "댓글 작성에 실패했습니다."));
   }
 }
 
 async function deleteComment(commentId) {
   if (!confirm("댓글을 삭제하시겠습니까?")) return;
-  const res = await fetch(`/api/posts/${route.params.id}/comments/${commentId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authStore.token}` },
-  });
-  if (res.ok) await loadComments();
-  else alert("삭제 실패");
+  try {
+    await http.delete(`/posts/${route.params.id}/comments/${commentId}`);
+    await loadComments();
+  } catch (error) {
+    alert(errorMessage(error, "삭제에 실패했습니다."));
+  }
 }
 
 function formatDate(dateStr) {
@@ -187,13 +171,9 @@ function formatDate(dateStr) {
 
 onMounted(async () => {
   try {
-    const res = await fetch(`/api/posts/${route.params.id}`);
-    if (res.ok) {
-      post.value = await res.json();
-      await loadComments();
-    } else {
-      post.value = null;
-    }
+    const { data } = await http.get(`/posts/${route.params.id}`);
+    post.value = data;
+    await loadComments();
   } catch (error) {
     post.value = null;
   } finally {

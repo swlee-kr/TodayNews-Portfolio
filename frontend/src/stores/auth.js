@@ -1,37 +1,52 @@
 import { defineStore } from "pinia";
+import { http } from "@/utils/http";
+
+/**
+ * 로그인 상태. 토큰은 HttpOnly 쿠키에 있어 여기에 두지 않고, 화면 표시용 사용자 정보만 메모리에 둔다.
+ * 새로고침하면 /auth/me로 쿠키가 아직 유효한지 서버에 물어 되살린다.
+ */
+let restoring = null;
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
-    user: null, // 사용자 객체 (예: { id: 1, email: 'test@example.com', name: '사용자' })
-    token: null, // JWT 토큰
+    user: null, // { id, email, name, role }
+    checked: false, // 서버에 로그인 여부를 한 번 확인했는지
   }),
   getters: {
-    isLoggedIn: (state) => !!state.token, // 로그인 여부
-    getUser: (state) => state.user,
-    getToken: (state) => state.token,
+    isLoggedIn: (state) => !!state.user,
+    isAdmin: (state) => state.user?.role === "ADMIN",
   },
   actions: {
-    // 로그인 액션: 사용자 정보와 토큰을 설정하고 localStorage에 저장
-    login(userData) {
-      this.user = userData.user; // 백엔드 응답 구조에 따라 조정 필요
-      this.token = userData.token; // 백엔드 응답 구조에 따라 조정 필요
-      localStorage.setItem("user", JSON.stringify(this.user));
-      localStorage.setItem("token", this.token);
+    setUser(user) {
+      this.user = user;
+      this.checked = true;
     },
-    // 로그아웃 액션: 사용자 정보와 토큰을 초기화하고 localStorage에서 제거
-    logout() {
+    clear() {
       this.user = null;
-      this.token = null;
-      localStorage.removeItem("user");
-      localStorage.removeItem("token");
     },
-    // 애플리케이션 초기 로드 시 localStorage에서 사용자 정보와 토큰을 로드하는 액션
-    init() {
-      const savedUser = localStorage.getItem("user");
-      const savedToken = localStorage.getItem("token");
-      if (savedUser && savedToken) {
-        this.user = JSON.parse(savedUser);
-        this.token = savedToken;
+    /** 앱을 처음 열 때 한 번만 서버에 묻는다 */
+    restore() {
+      if (this.checked) return Promise.resolve();
+      if (!restoring) {
+        // 예전 버전이 localStorage에 남긴 토큰은 지운다
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        restoring = http
+          .get("/auth/me")
+          .then((res) => (this.user = res.data))
+          .catch(() => (this.user = null))
+          .finally(() => {
+            this.checked = true;
+            restoring = null;
+          });
+      }
+      return restoring;
+    },
+    async logout() {
+      try {
+        await http.post("/auth/logout");
+      } finally {
+        this.clear();
       }
     },
   },

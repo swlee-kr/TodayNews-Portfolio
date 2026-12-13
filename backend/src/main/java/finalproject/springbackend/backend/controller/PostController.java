@@ -8,7 +8,6 @@ import finalproject.springbackend.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import finalproject.springbackend.backend.security.JwtUtil;
 import finalproject.springbackend.backend.service.PostService;
 
 import finalproject.springbackend.backend.dto.PageResponse;
@@ -16,7 +15,11 @@ import finalproject.springbackend.backend.dto.PostDtos;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
-import java.util.Map;
+import finalproject.springbackend.backend.dto.PostRequest;
+import jakarta.validation.Valid;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.security.Principal;
 
 @RestController
 @RequestMapping("/api/posts")
@@ -25,7 +28,6 @@ public class PostController {
 
     private final PostRepository postRepository;
     private final UserRepository userRepository;
-    private final JwtUtil jwtUtil;
     private final PostService postService;
     private final AppMetrics metrics;
 
@@ -43,28 +45,18 @@ public class PostController {
         return PageResponse.of(rows, PostDtos.Row::toSummary);
     }
 
+    /** 글 작성. 작성자는 요청 본문이 아니라 로그인한 사용자(JWT)로 정한다. */
     @PostMapping
-    public ResponseEntity<?> createPost(@RequestBody Map<String, Object> request) {
-        try {
-            String title = (String) request.get("title");
-            String content = (String) request.get("content");
-            Long authorId = Long.parseLong(request.get("authorId").toString());
-
-            User author = userRepository.findById(authorId)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-
-            Post post = Post.builder()
-                    .title(title)
-                    .content(content)
-                    .author(author)
-                    .build();
-
-            Post saved = postRepository.save(post);
-            metrics.postCreated();
-            return ResponseEntity.ok(toDetail(saved));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
+    public ResponseEntity<PostDtos.Detail> createPost(@Valid @RequestBody PostRequest request, Principal principal) {
+        User author = userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new AccessDeniedException("로그인이 필요합니다."));
+        Post saved = postRepository.save(Post.builder()
+                .title(request.title().strip())
+                .content(request.content())
+                .author(author)
+                .build());
+        metrics.postCreated();
+        return ResponseEntity.ok(toDetail(saved));
     }
 
     @GetMapping("/{id}")
@@ -75,12 +67,8 @@ public class PostController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deletePost(
-            @PathVariable Long id,
-            @RequestHeader("Authorization") String token
-    ) {
-        String email = jwtUtil.getEmailFromToken(token.replace("Bearer ", ""));
-        postService.deletePostByIdAndAuthor(id, email);
+    public ResponseEntity<?> deletePost(@PathVariable Long id, Principal principal) {
+        postService.deletePostByIdAndAuthor(id, principal.getName());
         return ResponseEntity.ok().build();
     }
 

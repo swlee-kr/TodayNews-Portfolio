@@ -260,7 +260,7 @@ async function loadPosts() {
   loading.value = true;
   loadError.value = false;
   try {
-    const { data } = await axios.get(`${process.env.VUE_APP_API_BASE_URL || "/api"}/posts`, {
+    const { data } = await axios.get(`${import.meta.env.VITE_API_BASE_URL || "/api"}/posts`, {
       params: { page: page.value - 1, size: PAGE_SIZE, sort: sort.value, ...(appliedQuery.value ? { q: appliedQuery.value } : {}) },
     });
     if (seq !== requestSeq) return;
@@ -277,7 +277,7 @@ async function loadPosts() {
 
 async function loadHeadlines() {
   try {
-    const res = await axios.get(`${process.env.VUE_APP_API_BASE_URL || "/api"}/news`, {
+    const res = await axios.get(`${import.meta.env.VITE_API_BASE_URL || "/api"}/news`, {
       params: { size: 5 },
     });
     headlines.value = res.data.items;

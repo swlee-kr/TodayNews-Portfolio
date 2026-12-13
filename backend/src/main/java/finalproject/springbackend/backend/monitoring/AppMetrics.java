@@ -24,6 +24,7 @@ public class AppMetrics {
 
     private final Counter loginSuccess;
     private final Counter loginFailure;
+    private final Counter loginBlocked;
     private final Counter registered;
     private final Counter postCreated;
     private final Counter commentCreated;
@@ -37,6 +38,8 @@ public class AppMetrics {
         loginSuccess = Counter.builder("todaynews.auth.login").tag("result", "success")
                 .description("로그인 시도").register(registry);
         loginFailure = Counter.builder("todaynews.auth.login").tag("result", "failure")
+                .description("로그인 시도").register(registry);
+        loginBlocked = Counter.builder("todaynews.auth.login").tag("result", "blocked")
                 .description("로그인 시도").register(registry);
         registered = Counter.builder("todaynews.auth.register").description("회원가입").register(registry);
         postCreated = Counter.builder("todaynews.posts.created").description("작성된 게시글").register(registry);
@@ -54,6 +57,7 @@ public class AppMetrics {
 
     public void loginSucceeded() { loginSuccess.increment(); }
     public void loginFailed() { loginFailure.increment(); }
+    public void loginBlocked() { loginBlocked.increment(); }
     public void userRegistered() { registered.increment(); }
     public void postCreated() { postCreated.increment(); }
     public void commentCreated() { commentCreated.increment(); }

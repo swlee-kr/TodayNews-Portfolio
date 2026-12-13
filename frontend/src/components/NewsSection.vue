@@ -122,7 +122,7 @@ import AppIcon from "./AppIcon.vue";
 import NewsDetailModal from "./NewsDetailModal.vue";
 import { summaryPreview, timeAgo } from "@/utils/news";
 
-const API_BASE_URL = `${process.env.VUE_APP_API_BASE_URL || "/api"}/news`;
+const API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL || "/api"}/news`;
 const PAGE_SIZE = 24;
 const categories = ["전체", "정치", "경제", "마켓", "산업", "세계"];
 

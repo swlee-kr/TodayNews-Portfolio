@@ -39,7 +39,9 @@
           class="input"
           autocomplete="new-password"
           required
-          placeholder="8자 이상 권장…"
+          minlength="8"
+          maxlength="72"
+          placeholder="8자 이상…"
         />
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -55,10 +57,8 @@
 </template>
 
 <script>
-import axios from "axios";
+import { http } from "@/utils/http";
 import AuthLayout from "@/components/AuthLayout.vue";
-
-const API_BASE_URL = process.env.VUE_APP_API_BASE_URL || "/api";
 
 export default {
   name: "RegisterView",
@@ -81,11 +81,11 @@ export default {
       this.error = "";
       this.submitting = true;
       try {
-        await axios.post(
-          `${API_BASE_URL}/auth/register`,
-          { name: this.name, email: this.email, password: this.password },
-          { headers: { "Content-Type": "application/json" } }
-        );
+        await http.post("/auth/register", {
+          name: this.name,
+          email: this.email,
+          password: this.password,
+        });
         this.$router.push({ path: "/login", query: { registered: "1" } });
       } catch (error) {
         this.error =

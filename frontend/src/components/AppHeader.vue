@@ -79,9 +79,9 @@ const user = computed(() => authStore.user);
 const isAdmin = computed(() => authStore.user?.role === "ADMIN");
 const initial = computed(() => (user.value?.name || "?").slice(0, 1));
 
-function handleLogout() {
+async function handleLogout() {
   menuOpen.value = false;
-  authStore.logout();
+  await authStore.logout();
   router.push("/login");
 }
 
