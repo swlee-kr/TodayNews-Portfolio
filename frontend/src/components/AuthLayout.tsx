@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import { cx } from "@/lib/hooks";
 import { Icon } from "./Icon";
 import s from "./AuthLayout.module.css";
@@ -16,12 +16,12 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
   return (
     <div className={s.auth}>
       <aside className={s.brandPanel}>
-        <div className={s.brand}>
+        <Link to="/" className={s.brand} aria-label="TodayNews 홈">
           <span className={s.brandMark} aria-hidden="true">
             T
           </span>
           <span translate="no">TodayNews</span>
-        </div>
+        </Link>
         <div>
           <h1 className={s.pitchTitle}>
             바쁜 아침,

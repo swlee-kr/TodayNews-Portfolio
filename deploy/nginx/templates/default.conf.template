@@ -25,7 +25,7 @@ server {
         try_files $uri =404;
     }
 
-    # Vue Router(history 모드): 없는 경로는 index.html로
+    # React Router(브라우저 주소 방식): 없는 경로는 index.html로
     location / {
         add_header Cache-Control "no-cache" always;
         # 외부에서 불러오는 것은 폰트 CSS(jsDelivr)와 주가 예측 API뿐이다
