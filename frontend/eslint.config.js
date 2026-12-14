@@ -1,20 +1,18 @@
 import js from "@eslint/js";
-import pluginVue from "eslint-plugin-vue";
 import globals from "globals";
+import reactHooks from "eslint-plugin-react-hooks";
+import reactRefresh from "eslint-plugin-react-refresh";
+import tseslint from "typescript-eslint";
 
-export default [
+export default tseslint.config(
   { ignores: ["dist/**"] },
-  js.configs.recommended,
-  ...pluginVue.configs["flat/essential"],
   {
-    languageOptions: {
-      ecmaVersion: "latest",
-      sourceType: "module",
-      globals: { ...globals.browser },
-    },
+    files: ["src/**/*.{ts,tsx}"],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended, reactHooks.configs.flat.recommended],
+    languageOptions: { ecmaVersion: "latest", globals: globals.browser },
+    plugins: { "react-refresh": reactRefresh },
     rules: {
-      // catch (e) {} 처럼 쓰지 않는 예외 변수는 허용
-      "no-unused-vars": ["error", { caughtErrors: "none" }],
+      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     },
   },
-];
+);

@@ -1,0 +1,35 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.submit {
+  margin-top: 6px;
+  min-height: 48px;
+}
+
+.notice {
+  margin-bottom: 18px;
+}
+
+.alt {
+  margin-top: 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.alt a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.alt a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

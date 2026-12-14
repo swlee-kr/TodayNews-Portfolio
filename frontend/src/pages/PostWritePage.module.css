@@ -1,0 +1,44 @@
+.page {
+  max-width: 860px;
+  padding-top: 32px;
+}
+
+.write {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 32px;
+}
+
+.write-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.counter {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .write {
+    padding: 20px;
+  }
+  .actions :global(.btn) {
+    flex: 1;
+  }
+}

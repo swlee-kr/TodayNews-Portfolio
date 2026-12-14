@@ -10,18 +10,20 @@
 - RSS 기사 원문 수집 및 중복 기사 필터링
 - Perplexity API를 이용한 기사 요약과 관련 종목 정보 제공
 - 종목명 기반 주가 예측 결과 조회
+- 뉴스와 게시판은 로그인 없이 열람, 글쓰기·댓글·관리자만 로그인 필요
 - HttpOnly 쿠키 JWT 로그인과 회원가입, 로그인 시도 제한(Redis 공유)
 - 게시글·댓글 작성, 조회, 삭제와 작성자 권한 확인
 - 관리자 페이지: 운영 지표, 회원 권한 관리, 게시글·뉴스 삭제, 뉴스 수집 실행
 - Prometheus·Grafana로 API 요청량, 응답 시간, 오류율, 서비스 지표, JVM 상태 모니터링
 - Grafana 지표로 병목을 찾아 개선하고 인덱스를 다듬음: 같은 부하에서 처리량 약 46배, 뉴스 목록 p95 1,092ms → 19ms
 - OWASP 기준 보안 점검: 작성자 위조 취약점 수정, 토큰 탈취·CSRF·무차별 대입 방어, 알려진 취약점 0건
+- 프론트엔드를 Vue 3에서 React + TypeScript로 옮기며 화면 동작을 그대로 검증하고, 관리자 표 탭 전환을 1.7초에서 0.06초로 줄임
 
 ## 아키텍처
 
 ```mermaid
 flowchart LR
-    U[사용자] --> V[Vue 3]
+    U[사용자] --> V[React + TypeScript]
     V -->|/api · HttpOnly 쿠키| NX[Nginx]
     NX --> S[Spring Boot REST API]
     S --> M[(MariaDB)]
@@ -37,7 +39,7 @@ flowchart LR
 
 | 영역 | 기술 |
 |---|---|
-| Frontend | Vue 3, Vite, Vue Router, Pinia, Axios, CSS 디자인 토큰(Pretendard) |
+| Frontend | React 19, TypeScript(strict), Vite, React Router 7, Axios, CSS Modules + 디자인 토큰(Pretendard) |
 | Backend | Java 17, Spring Boot 3.5, Spring Security, Spring Data JPA |
 | Database | MariaDB |
 | Authentication | JWT(HttpOnly · SameSite 쿠키), BCrypt, Bean Validation |
@@ -53,7 +55,7 @@ flowchart LR
 |---|---|
 | <img src="docs/screenshots/login.png" width="360" alt="로그인 화면"> | <img src="docs/screenshots/register.png" width="360" alt="회원가입 화면"> |
 
-이름과 이메일 중복을 확인하고 비밀번호는 BCrypt로 해시한 뒤 저장합니다. 로그인 성공 시 서버가 JWT를 HttpOnly 쿠키로 내려보내고, 브라우저가 이후 API 요청에 자동으로 실어 보냅니다. 페이지의 스크립트는 토큰을 읽을 수 없어 XSS가 생겨도 토큰을 훔쳐 갈 수 없습니다. 같은 IP에서 15분에 10번 로그인에 실패하면 잠시 로그인을 막습니다.
+이름과 이메일 중복을 확인하고 비밀번호는 BCrypt로 해시한 뒤 저장합니다. 로그인 성공 시 서버가 JWT를 HttpOnly 쿠키로 내려보내고, 브라우저가 이후 API 요청에 자동으로 실어 보냅니다. 페이지의 스크립트는 토큰을 읽을 수 없어 XSS가 생겨도 토큰을 훔쳐 갈 수 없습니다. 같은 IP에서 15분에 10번 로그인에 실패하면 잠시 로그인을 막습니다. 뉴스와 게시판은 로그인 없이 볼 수 있고, 글쓰기·댓글처럼 로그인이 필요한 곳에서 로그인하면 원래 보던 화면으로 돌아갑니다(`/login?next=…`, 다른 사이트 주소는 받지 않음).
 
 ### AI 주가 예측
 
@@ -282,42 +284,61 @@ flowchart LR
 
 **디자인 시스템**
 
-- 색·간격·반경·그림자를 `assets/index.css`의 CSS 변수로 모으고 버튼, 입력창, 카드, 모달 스타일을 공통 클래스로 통일했습니다.
+- 색·간격·반경·그림자를 `styles/global.css`의 CSS 변수로 모으고 버튼, 입력창, 카드, 모달 스타일을 공통 클래스로 통일했습니다. 화면별 스타일은 `*.module.css`(CSS Modules)로 나눠 이름이 서로 겹치지 않습니다.
 - 본문은 한글 가독성이 좋은 Pretendard를 쓰고, 숫자는 `tabular-nums`로 자릿수를 맞췄습니다.
 - 등락 색은 국내 증시 관례대로 상승 빨강, 하락 파랑을 기준으로 잡았습니다.
-- 아이콘은 이모지 대신 Lucide SVG를 `AppIcon` 컴포넌트로 감싸 사용합니다.
+- 아이콘은 이모지 대신 Lucide SVG를 `Icon` 컴포넌트로 감싸 사용합니다.
 
 **사용성**
 
 - 로딩 중에는 스켈레톤 카드를, 실패하면 다시 시도 버튼을, 결과가 없으면 안내 문구를 보여줍니다.
-- 로그인·회원가입·글쓰기의 오류를 `alert()` 대신 입력란 바로 아래에 표시합니다.
-- 작성 중인 글이 있으면 페이지를 떠나기 전에 확인합니다.
+- 로그인·회원가입·글쓰기·댓글의 오류를 `alert()` 대신 입력란 바로 아래에 표시하고, 삭제 확인도 브라우저 `confirm()` 대신 앱의 확인 대화상자로 묻습니다(취소에 먼저 포커스).
+- 작성 중인 글이 있으면 페이지를 떠나기 전에 확인합니다(앱 안 이동은 확인 대화상자, 탭 닫기는 브라우저 확인창).
 - 뉴스 필터와 게시판 검색·정렬·페이지는 URL에 남아 새로고침이나 공유 후에도 같은 화면이 열립니다.
 
 **접근성**
 
 - 본문 바로가기 링크, 키보드 포커스 표시, 모달 안 포커스 순환과 Esc 닫기를 지원합니다.
-- 모든 입력란에 보이는 라벨을 두고, 아이콘 버튼에는 `aria-label`을 붙였습니다.
-- 버튼과 링크는 터치하기 쉽도록 높이 40~44px 이상으로 맞추고, `prefers-reduced-motion` 설정 시 애니메이션을 끕니다.
+- 모든 입력란에 보이는 라벨을 두고, 아이콘 버튼에는 `aria-label`을 붙였습니다. 모바일에서 아이콘만 보이는 메뉴도 이름은 스크린리더가 읽습니다.
+- 화면을 옮기면 탭 제목을 바꾸고 포커스를 새 본문으로 옮깁니다.
+- 버튼과 링크는 터치하기 쉽도록 높이 44px 안팎으로 맞추고, `prefers-reduced-motion` 설정 시 애니메이션을 끕니다.
 
-**함께 고친 버그**
+**함께 고친 버그 (Vue 버전 시절)**
 
 - 주가 예측 모달이 열리지 않던 문제: `mounted()` 안에서 `provide()`를 호출해 주입이 되지 않았습니다. 모달 상태를 Pinia `ui` 스토어로 옮겼습니다.
 - 상세 팝업 스타일이 적용되지 않던 문제: SweetAlert가 `body`에 붙는데 스타일은 `scoped`로 걸려 있었습니다. Vue 모달 컴포넌트로 교체했습니다.
 - 로그아웃 상태로 게시글 상세에 들어가면 `authStore.user.name` 접근에서 오류가 나던 문제를 수정했습니다.
 
+## 프론트엔드: Vue 3 → React + TypeScript 전환
+
+같은 백엔드 API·쿠키 인증·CSRF 헤더를 그대로 두고 프론트엔드만 React + TypeScript로 다시 만들었습니다. Vue 버전은 `vue-final` 태그에 남겨 두었습니다.
+
+| | Vue 버전 | React 버전 |
+|---|---|---|
+| 언어 | JavaScript | TypeScript `strict` (+ `noUncheckedIndexedAccess`) |
+| 상태 | Pinia 스토어 | 로그인 상태는 `useSyncExternalStore` 외부 저장소, 나머지는 화면 상태 |
+| 경로 보호 | `router.beforeEach` | React Router `loader`에서 `redirect` (경로가 바뀔 때만 다시 확인) |
+| 데이터 요청 | 요청 번호로 늦은 응답 무시 | `useFetch` 훅: 키가 바뀌면 `AbortController`로 이전 요청 취소 |
+| 떠나기 확인 | `onBeforeRouteLeave` + `confirm()` | `useBlocker` + 앱 확인 대화상자 |
+| 스타일 | `scoped` CSS | CSS Modules, 디자인 토큰은 그대로 |
+| 관리자 화면 | 첫 번들에 포함 | 관리자만 받도록 지연 로딩(`lazy`) |
+
+- **타입을 백엔드 응답에 맞춤**: `lib/types.ts`의 타입을 Spring의 record·DTO 필드 이름과 1:1로 맞춰, 응답 모양이 바뀌면 컴파일 단계에서 걸리게 했습니다.
+- **모달 공통화**: 뉴스 상세·주가 예측·확인 대화상자가 `Modal` 하나를 써서 포커스 이동·순환, Esc, 바깥 클릭, 스크롤 잠금, 닫은 뒤 포커스 복귀를 같은 방식으로 처리합니다.
+- **옮기며 찾은 성능 문제**: React는 상태가 바뀌면 화면 전체를 다시 그려서, 관리자 화면에 회원·게시글·뉴스 표 약 5,300줄을 모두 두니 탭 전환에 1.7초가 걸렸습니다. 보이는 탭만 그리고 표는 50줄씩 더 보기로 바꿔 0.06초로 줄였습니다(검색은 전체 데이터에서 합니다).
+- **검증**: 타입 검사·ESLint(react-hooks 포함)·빌드를 통과시키고, 실제 백엔드에 붙여 로그인 실패/성공, 쿠키가 스크립트에 보이지 않음, 검색·분류·더 보기 요청이 한 번씩만 나감, 모달 키보드 동작, 글쓰기·떠나기 확인·댓글·삭제, 관리자 탭·권한 확인, 로그아웃 상태 열람과 로그인 후 원래 화면 복귀, 390px 화면을 브라우저에서 확인했습니다.
+
 ## 프로젝트 구조
 
 ```text
 TodayNews/
-├── frontend/                 # Vue 3 + Vite 사용자 화면
+├── frontend/                 # React + TypeScript + Vite 사용자 화면
 │   └── src/
-│       ├── assets/index.css  # 디자인 토큰과 공통 스타일
-│       ├── components/       # 헤더, 뉴스 목록·상세, 주가 예측, 아이콘
-│       ├── views/            # 인증·게시판·관리자 화면
-│       ├── stores/           # Pinia 인증·UI 상태
-│       ├── utils/            # API 클라이언트(쿠키 인증), 요약 파싱, 날짜 포맷, 포커스 트랩
-│       └── router/           # 화면 경로와 인증 가드
+│       ├── styles/global.css # 디자인 토큰과 공통 스타일
+│       ├── components/       # 헤더, 모달, 뉴스 목록·상세, 주가 예측, 아이콘 (+ *.module.css)
+│       ├── pages/            # 뉴스·인증·게시판·관리자 화면
+│       ├── lib/              # API 클라이언트(쿠키 인증), 로그인 상태, 타입, 훅, 요약 파싱·날짜 포맷
+│       └── router.tsx        # 화면 경로와 로그인 확인(loader)
 ├── backend/                  # Spring Boot REST API
 │   └── src/main/java/finalproject/springbackend/backend/
 │       ├── controller/
@@ -369,6 +390,8 @@ cp .env.example .env
 npm install
 npm run dev
 ```
+
+`npm run typecheck`로 타입 검사, `npm run lint`로 ESLint, `npm run build`로 타입 검사 후 배포 파일을 만듭니다.
 
 Node.js 20 이상이 필요합니다. 기본 주소는 프론트엔드 `http://localhost:8080`, 백엔드 `http://localhost:8000`입니다. 개발 서버는 `/api` 요청을 `API_PROXY_TARGET`의 백엔드로 넘기므로 브라우저 입장에서는 같은 주소라 로그인 쿠키가 그대로 실립니다. 로컬 http에서 실행할 때는 백엔드에 `COOKIE_SECURE=false`를 지정합니다. 프론트엔드를 다른 주소에서 띄우면 백엔드에 `CORS_ALLOWED_ORIGINS`(쉼표 구분)를 지정합니다.
 

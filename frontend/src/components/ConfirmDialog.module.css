@@ -1,0 +1,50 @@
+.confirm {
+  max-width: 420px;
+  padding: 28px 28px 24px;
+}
+
+.confirm:focus {
+  outline: none;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.icon.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.desc {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+@media (max-width: 640px) {
+  .actions :global(.btn) {
+    flex: 1;
+  }
+}
