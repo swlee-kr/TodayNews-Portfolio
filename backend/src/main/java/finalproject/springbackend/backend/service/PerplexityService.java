@@ -4,20 +4,35 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.util.retry.Retry;
+
+import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class PerplexityService {
     private final WebClient webClient;
     private final String apiKey;
     private final String model;
+    private final Duration timeout;
+    private final int maxRetries;
+    private final Duration backoff;
 
     public PerplexityService(
             @Value("${perplexity.api.key}") String apiKey,
             @Value("${perplexity.api.url}") String apiUrl,
-            @Value("${perplexity.api.model}") String model) {
+            @Value("${perplexity.api.model}") String model,
+            @Value("${perplexity.api.timeout:30s}") Duration timeout,
+            @Value("${perplexity.api.max-retries:2}") int maxRetries,
+            @Value("${perplexity.api.backoff:1s}") Duration backoff) {
         this.apiKey = apiKey;
         this.model = model;
+        this.timeout = timeout;
+        this.maxRetries = maxRetries;
+        this.backoff = backoff;
         this.webClient = WebClient.builder()
                 .baseUrl(apiUrl)
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
@@ -54,6 +69,13 @@ public class PerplexityService {
                 .bodyValue(body)
                 .retrieve()
                 .bodyToMono(Map.class)
+                // 한 번의 시도가 이 시간을 넘기면 끊는다(응답이 안 오면 수집 전체가 멈추지 않도록)
+                .timeout(timeout)
+                // 일시적인 실패(429, 5xx, 연결 실패, 시간 초과)만 1초 → 2초 간격으로 다시 보낸다.
+                // 400·401처럼 다시 보내도 같은 결과인 오류는 바로 실패시킨다.
+                .retryWhen(Retry.backoff(maxRetries, backoff)
+                        .filter(PerplexityService::isTransient)
+                        .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
                 .block();
 
         // Perplexity 응답 파싱 (모델에 따라 다를 수 있음)
@@ -61,5 +83,13 @@ public class PerplexityService {
         Map choice = (Map) choices.get(0);
         Map message = (Map) choice.get("message");
         return (String) message.get("content");
+    }
+
+    static boolean isTransient(Throwable e) {
+        if (e instanceof WebClientResponseException r) {
+            int code = r.getStatusCode().value();
+            return code == 429 || code >= 500;
+        }
+        return e instanceof WebClientRequestException || e instanceof TimeoutException;
     }
 }

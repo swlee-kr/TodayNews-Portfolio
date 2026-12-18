@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import axios from "axios";
+import axios, { isAxiosError } from "axios";
 import { cx } from "@/lib/hooks";
 import { serverMessage, statusOf } from "@/lib/http";
 import { Icon } from "./Icon";
@@ -8,9 +8,14 @@ import s from "./StockPrediction.module.css";
 
 const PREDICT_URL = "https://openai.highbuff.com/?method=portfolioAI&name=";
 const POPULAR = ["삼성전자", "SK하이닉스", "현대차", "NAVER", "카카오", "LG에너지솔루션"];
+// 외부 예측 서버가 응답하지 않으면 로딩이 끝나지 않으므로 이 시간이 지나면 끊는다
+const PREDICT_TIMEOUT_MS = 15_000;
 const isImageUrl = (v: string) => /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(v);
 
 function predictError(err: unknown): string {
+  if (isAxiosError(err) && (err.code === "ECONNABORTED" || err.code === "ETIMEDOUT")) {
+    return "예측 서버의 응답이 너무 늦어요. 잠시 후 다시 시도해주세요.";
+  }
   const status = statusOf(err);
   if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.";
   if (status && status >= 500) return `예측 서버가 응답하지 않아요 (${status}).`;
@@ -44,6 +49,7 @@ export function StockPrediction({ onClose }: { onClose: () => void }) {
       // 로그인 쿠키가 실리지 않도록 공용 http 클라이언트가 아닌 axios를 그대로 쓴다
       const { data } = await axios.get<unknown>(PREDICT_URL + encodeURIComponent(stock), {
         headers: { Accept: "application/json", "Content-Type": "application/json" },
+        timeout: PREDICT_TIMEOUT_MS,
       });
       if (data) {
         setResult({ stock, prediction: typeof data === "string" ? data : JSON.stringify(data, null, 2) });
